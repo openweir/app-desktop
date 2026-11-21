@@ -1,69 +1,71 @@
 ---
 version: alpha
-name: Solaris
-description: 石墨灰底、白色分组、单一信号蓝强调的原生风格桌面代理客户端；信息密集、控件紧凑，拒绝"AI 仪表盘"式的大按钮和数字卡片。
+name: OpenWeir
+description: 浅灰底、白色分组、单一深海青强调的原生风格桌面代理客户端；信息密集、控件紧凑，拒绝"AI 仪表盘"式的大按钮和数字卡片。
 colors:
-  primary: "#1F5EFF"
-  primary-hover: "#1B53E0"
-  primary-pressed: "#1749CC"
+  brand: "#00B3A4"
+  primary: "#00807A"
+  primary-hover: "#00736D"
+  primary-pressed: "#006560"
   on-primary: "#FFFFFF"
-  link: "#1846C7"
-  link-hover: "#123A9E"
-  background: "#F3F4F6"
-  sidebar: "#E9EBEF"
-  sidebar-hover: "#E0E3E8"
+  link: "#00665E"
+  link-hover: "#004F49"
+  background: "#F5F7F8"
+  sidebar: "#EEF0F2"
+  sidebar-hover: "#E5E8EB"
   surface: "#FFFFFF"
-  surface-subtle: "#F7F8FA"
-  surface-selected: "#ECEEF1"
-  control-track: "#E3E5E9"
-  divider: "#ECEEF1"
-  border: "#DCDFE4"
-  border-button: "#C9CDD4"
-  border-control: "#828893"
-  text: "#15171C"
-  text-secondary: "#3D4350"
-  text-tertiary: "#4B5260"
-  text-muted: "#5F6673"
-  success: "#0A6B5B"
-  warning: "#8A5300"
+  surface-subtle: "#F8F9FA"
+  surface-selected: "#E3F7F5"
+  control-track: "#EFEFF0"
+  divider: "#EBECEC"
+  border: "#DDE1E4"
+  border-button: "#C5CBD0"
+  border-control: "#7C8790"
+  text: "#0B0F12"
+  text-secondary: "#4A5560"
+  text-tertiary: "#53606B"
+  text-muted: "#5F6A75"
+  success: "#067647"
+  warning: "#A04A05"
   latency-poor: "#9A3412"
   danger: "#B42318"
-  info: "#1846C7"
+  info: "#0B5CC2"
   chart-upload: "#C2410C"
-  scrim: "#15171C33"
-  caption-hover: "#15171C0F"
-  caption-pressed: "#15171C0A"
+  scrim: "#0B0F1233"
+  caption-hover: "#0B0F120F"
+  caption-pressed: "#0B0F120A"
   caption-close: "#C42B1C"
-  shadow-overlay: "#15171C1F"
-  shadow-segment: "#15171C1F"
-  shadow-nav: "#15171C14"
+  shadow-overlay: "#0B0F121F"
+  shadow-segment: "#0B0F121F"
+  shadow-nav: "#0B0F1214"
   dark:
-    primary: "#6495FF"
-    primary-hover: "#76A1FF"
-    primary-pressed: "#88AEFF"
-    on-primary: "#101216"
-    link: "#8AAEFF"
-    link-hover: "#B5CBFF"
-    background: "#1B1D20"
-    sidebar: "#202227"
-    sidebar-hover: "#26292E"
-    surface: "#2B2D33"
-    surface-subtle: "#30343A"
-    surface-selected: "#383B43"
-    control-track: "#121416"
-    divider: "#34373E"
-    border: "#3B3F46"
-    border-button: "#4C505A"
-    border-control: "#818691"
-    text: "#E6E9ED"
-    text-secondary: "#CBCFD6"
-    text-tertiary: "#B7BCC4"
-    text-muted: "#A1A6AF"
-    success: "#45C4A6"
-    warning: "#E5A443"
+    brand: "#2EE6D2"
+    primary: "#26D0BE"
+    primary-hover: "#3ADBCA"
+    primary-pressed: "#4FE3D3"
+    on-primary: "#00201D"
+    link: "#5EEBDC"
+    link-hover: "#9FF3EA"
+    background: "#0B0F12"
+    sidebar: "#101519"
+    sidebar-hover: "#161C21"
+    surface: "#161B20"
+    surface-subtle: "#1B2127"
+    surface-selected: "#0F3B38"
+    control-track: "#05080A"
+    divider: "#292D32"
+    border: "#30363C"
+    border-button: "#414950"
+    border-control: "#7F8A93"
+    text: "#F2F5F7"
+    text-secondary: "#B4BDC4"
+    text-tertiary: "#A6B0B8"
+    text-muted: "#9AA4AC"
+    success: "#32D583"
+    warning: "#FDB022"
     latency-poor: "#F38B5E"
     danger: "#FF8077"
-    info: "#8AAEFF"
+    info: "#62AFFF"
     chart-upload: "#F28A4B"
     scrim: "#00000080"
     caption-hover: "#FFFFFF0F"
@@ -554,13 +556,13 @@ components:
     padding: "{spacing.2}"
 ---
 
-# Solaris
+# OpenWeir
 
 ## Overview
 
-Solaris 是 Windows 与 macOS 上的 mihomo 图形客户端，界面用 PySide6 / QML 实现。用户主要做四件事：确认隧道是否在运行、切换出站模式和节点、管理订阅、排查连接和日志。界面要让这四件事一眼可见、一两下可改，其余时间保持安静。
+OpenWeir 是 Windows 与 macOS 上的 mihomo 图形客户端，界面用 PySide6 / QML 实现。用户主要做四件事：确认隧道是否在运行、切换出站模式和节点、管理订阅、排查连接和日志。界面要让这四件事一眼可见、一两下可改，其余时间保持安静。
 
-视觉主题是**原生系统工具**：像 macOS「系统设置」或 Windows 11「设置」，而不是营销页或数据大屏。浅灰石墨底，内容放在白色分组里，组内用细线分行；全局只有一个信号蓝强调色，只用在开关开启、主操作、焦点和当前项标记上。信息密度偏高，控件紧凑，数字用等宽字体。
+视觉主题是**原生系统工具**：像 macOS「系统设置」或 Windows 11「设置」，而不是营销页或数据大屏。浅灰底，内容放在白色分组里，组内用细线分行；全局只有一个深海青强调色，只用在开关开启、主操作、焦点和当前项标记上。品牌色、状态色和文字层级取自 OpenWeir 视觉规范（design 仓库的 SpecVisual），这里是它在桌面端的落地。信息密度偏高，控件紧凑，数字用等宽字体。
 
 不该用的做法列在 [Do's and Don'ts](#dos-and-donts) 里，是这份契约最重要的约束。
 
@@ -573,45 +575,47 @@ Solaris 是 Windows 与 macOS 上的 mihomo 图形客户端，界面用 PySide6 
 
 ## Colors
 
-颜色 token 按语义角色命名。frontmatter 里 `colors` 下直接列出的是浅色取值；`colors.dark` 为每个角色给出深色取值，键名一一对应。组件引用的 `{colors.X}` 在深色外观下取 `{colors.dark.X}`。增删角色时两组同时改，`scripts/gen_theme.py` 发现两组的键不一致就报错。下面先写浅色，深色见 [深色](#深色)。其他章节说的「白底」「白色分组」指 `surface`，「浅灰底」指 `surface-selected`，深色外观下取各自的深色值。
+颜色 token 按语义角色命名。frontmatter 里 `colors` 下直接列出的是浅色取值；`colors.dark` 为每个角色给出深色取值，键名一一对应。组件引用的 `{colors.X}` 在深色外观下取 `{colors.dark.X}`。增删角色时两组同时改，`scripts/gen_theme.py` 发现两组的键不一致就报错。下面先写浅色，深色见 [深色](#深色)。其他章节说的「白底」「白色分组」指 `surface`，「选中底」「浅灰底」指 `surface-selected`（浅色下是淡青），深色外观下取各自的深色值。
 
-色彩分三层：窗口底色 `background` `#F3F4F6`，侧栏 `sidebar` `#E9EBEF`，内容容器 `surface` `#FFFFFF`。层级靠底色差和 1px 线条表达，不靠阴影。
+色彩分三层：窗口底色 `background` `#F5F7F8`（规范的 `bg.base`），侧栏 `sidebar` `#EEF0F2`，内容容器 `surface` `#FFFFFF`（`bg.surface`）。层级靠底色差和 1px 线条表达，不靠阴影。
 
-- **强调色** `primary` `#1F5EFF`：开关开启、主按钮、焦点环、当前导航项图标、下载速率的线与箭头。悬停 `primary-hover` `#1B53E0`，按下 `primary-pressed` `#1749CC`；三者上的白字对比度分别为 5.1、6.3、7.3。每个页面、每个对话框最多一个主色按钮。
-- **链接** `link` `#1846C7`，悬停 `link-hover` `#123A9E`。只用于跳转到其他页面的文字链接（如「管理」「全部 37 个」），以及跳到另一页同一操作的快捷方式（如概览页的「改用我的方案」）。唯一的例外是标题栏撤销提示里的「撤销」（见 Layout）。
-- **文字**四级：`text` `#15171C` 正文与标题；`text-secondary` `#3D4350` 侧栏导航、等宽数值；`text-tertiary` `#4B5260` 未选中的分段项、次要数值；`text-muted` `#5F6673` 分组标题、说明文字、表头。`text-muted` 在最深的侧栏底色上仍有 4.8:1。
-- **选中与悬停**：`surface-subtle` `#F7F8FA` 用于行悬停和表头；`surface-selected` `#ECEEF1` 用于选中行；`sidebar-hover` `#E0E3E8` 用于导航项悬停；`control-track` `#E3E5E9` 是分段控件的底槽。
+- **品牌色** `brand` `#00B3A4`（规范的 `brand.primary`）：界面内不使用（侧栏标记用 `text`，见 Shapes「品牌标记」），不用于控件、文字或状态。
+- **强调色** `primary` `#00807A`：开关开启、主按钮、焦点环、当前导航项图标、下载速率的线与箭头。规范的品牌主色 `#00B3A4` 在白底上只有 2.6:1，当不了线条和图标，桌面端按规范给 WinUI 的映射取深一档的 `#00807A`，主按钮上的文字 `on-primary` 用白色。悬停 `primary-hover` `#00736D`，按下 `primary-pressed` `#006560`；三者上的白字对比度分别为 4.8、5.7、6.9。`primary` 在窗口底色上 4.5:1、`surface` 上 4.8:1、`surface-selected` 上 4.3:1。每个页面、每个对话框最多一个主色按钮。
+- **链接** `link` `#00665E`（规范的 `brand.text`），悬停 `link-hover` `#004F49`。只用于跳转到其他页面的文字链接（如「管理」「全部 37 个」），以及跳到另一页同一操作的快捷方式（如概览页的「改用我的方案」）。唯一的例外是标题栏撤销提示里的「撤销」（见 Layout）。
+- **文字**四级：`text` `#0B0F12` 正文与标题；`text-secondary` `#4A5560` 侧栏导航、等宽数值；`text-tertiary` `#53606B` 未选中的分段项、次要数值；`text-muted` `#5F6A75` 分组标题、说明文字、表头。`text-muted` 在侧栏底色上仍有 4.8:1。
+- **选中与悬停**：`surface-subtle` `#F8F9FA` 用于行悬停和表头；`surface-selected` `#E3F7F5`（规范的 `brand.container`）用于选中行；`sidebar-hover` `#E5E8EB` 用于导航项悬停；`control-track` `#EFEFF0`（`fill.secondary` 铺在白底上）是分段控件的底槽。
 - **线条**四种，按用途选，不混用：
-  - `divider` `#ECEEF1`：组内行分隔、进度条底槽；
-  - `border` `#DCDFE4`：分组外框、页面标题下方的分隔线、侧栏右边线；
-  - `border-button` `#C9CDD4`：带文字的按钮外框，文字本身已经标明这是按钮，所以不要求 3:1；
-  - `border-control` `#828893`：输入框、下拉框、单选圈和关闭状态的开关轨道。这些控件靠边框识别，在白底上 3.6:1、窗口底色上 3.2:1，满足非文字 3:1。
-- **状态色只用于文字和小圆点**，不铺底色：
-  - `success` `#0A6B5B`：服务运行中、延迟小于 150 ms；
-  - `warning` `#8A5300`：延迟 150–300 ms、WARN 日志、需要留意的提示（如开启局域网连接）、日志的暂停状态；
+  - `divider` `#EBECEC`（规范的 `separator`）：组内行分隔、进度条底槽；
+  - `border` `#DDE1E4`：分组外框、页面标题下方的分隔线、侧栏右边线；
+  - `border-button` `#C5CBD0`：带文字的按钮外框，文字本身已经标明这是按钮，所以不要求 3:1；
+  - `border-control` `#7C8790`：输入框、下拉框、单选圈和关闭状态的开关轨道。这些控件靠边框识别，在白底上 3.7:1、窗口底色上 3.4:1，满足非文字 3:1。
+- **状态色只用于文字和小圆点**，不铺底色，取规范 `status.*-text` 的值：
+  - `success` `#067647`：服务运行中、延迟小于 150 ms；
+  - `warning` `#A04A05`：延迟 150–300 ms、WARN 日志、需要留意的提示（如开启局域网连接）、日志的暂停状态；
   - `latency-poor` `#9A3412`：延迟 300 ms 以上；
   - `danger` `#B42318`：ERROR 日志、破坏性操作的文字；
-  - `info` `#1846C7`：INFO 日志级别。
+  - `info` `#0B5CC2`：INFO 日志级别。
 
-  这些颜色在白底上都在 6:1 以上。延迟和日志级别始终同时显示数字或文字，颜色只是辅助。
-- **图表**：下载用 `primary`，上传用 `chart-upload` `#C2410C`。蓝与橙在明度和色相上都能区分，不用红绿对比。
+  这些颜色在所有浅色底色上（包括 `surface-selected`）都不低于 4.5:1。延迟和日志级别始终同时显示数字或文字，颜色只是辅助。
+- **图表**：下载用 `primary`，上传用 `chart-upload` `#C2410C`。青与橙在明度和色相上都能区分，不用红绿对比。
 - **半透明色**只有四种，都以 `#RRGGBBAA` 书写（`scripts/gen_theme.py` 生成 Theme.qml 时换成 Qt 的 `#AARRGGBB` 顺序），浅色下都是文字色加不透明度：
-  - `scrim` `#15171C33`：20%，只铺在模态对话框背后；
-  - `shadow-overlay` `#15171C1F`：12%，只用于浮层阴影；
-  - `shadow-segment` `#15171C1F`、`shadow-nav` `#15171C14`：12% 和 8%，分别是分段控件选中项和当前导航项的凸起阴影（见 [Elevation & Depth](#elevation--depth)）。
+  - `scrim` `#0B0F1233`：20%，只铺在模态对话框背后；
+  - `shadow-overlay` `#0B0F121F`：12%，只用于浮层阴影；
+  - `shadow-segment` `#0B0F121F`、`shadow-nav` `#0B0F1214`：12% 和 8%，分别是分段控件选中项和当前导航项的凸起阴影（见 [Elevation & Depth](#elevation--depth)）。
 
 ### 深色
 
 参照 macOS 与 Windows 11 的原生深色外观：不用纯黑，层级靠明度差表达，越靠上的层越亮；仍然只有一个强调色。深色值只取 `colors.dark`，不要在实现里从浅色值反相、调暗或加透明度临时推导。以下括号里的数字是 CIE L\* 明度。
 
-- **底色分层**：窗口底色 `background` `#1B1D20`（11）→ 侧栏 `sidebar` `#202227`（13）→ 分组、浮层和输入框 `surface` `#2B2D33`（19）。行悬停和表头 `surface-subtle` `#30343A`（22），选中行 `surface-selected` `#383B43`（25），导航项悬停 `sidebar-hover` `#26292E`（17）。与浅色不同，侧栏比窗口底色亮一级，和 macOS 深色侧栏一致；当前导航项仍用 `surface`，比侧栏亮。
-- **分段控件底槽** `control-track` `#121416`（6）是唯一比窗口底色暗的颜色：底槽在深色下凹进去，选中项用 `surface`，与底槽差 12 个明度。
-- **文字**四级：`text` `#E6E9ED`（不用纯白，大面积暗底上不刺眼）、`text-secondary` `#CBCFD6`、`text-tertiary` `#B7BCC4`、`text-muted` `#A1A6AF`。深色下最亮的底色是 `surface-selected`，`text-muted` 在它上面仍有 4.6:1，在 `surface` 上 5.6:1。
-- **强调色** `primary` `#6495FF`，悬停 `primary-hover` `#76A1FF`，按下 `primary-pressed` `#88AEFF`：深色下越操作越亮，与浅色下越操作越暗一样，都是拉开与底色的差距。深色的主色是浅蓝，所以主按钮上的文字 `on-primary` 改为近黑 `#101216`（Windows 11 深色主按钮的做法），三种状态上的对比度为 6.5、7.4、8.5。`primary` 用作线条、图标和焦点环时，在窗口底色上 5.9:1、`surface` 上 4.8:1、`surface-selected` 上 3.9:1；下载速率的箭头是文字，只出现在 `surface` 上。
-- **链接**与 **INFO** 级别 `link` / `info` `#8AAEFF`，悬停 `link-hover` `#B5CBFF`，同样是悬停变亮。
-- **线条**都比 `surface` 亮，深色下靠亮线勾边：`divider` `#34373E`、`border` `#3B3F46`、`border-button` `#4C505A`。`border-control` `#818691` 在 `surface` 上 3.8:1、窗口底色上 4.6:1、`surface-selected` 上 3.1:1，满足非文字 3:1；开关的圆钮（`surface`）在关闭轨道上 3.8:1，在开启轨道（`primary`）上 4.8:1。
-- **状态色**保持浅色的色相，提高明度：`success` `#45C4A6`、`warning` `#E5A443`、`latency-poor` `#F38B5E`、`danger` `#FF8077`。它们在所有深色底色上（包括 `surface-selected`）都不低于 4.5:1。
-- **图表**：下载 `primary` `#6495FF`，上传 `chart-upload` `#F28A4B`（`surface` 上 5.6:1），参考线 `divider`。蓝与橙在深色下同样靠色相和明度区分。
+- **底色分层**：窗口底色 `background` `#0B0F12`（规范的 `bg.base`）→ 侧栏 `sidebar` `#101519` → 分组、浮层和输入框 `surface` `#161B20`（`bg.surface`）。行悬停和表头 `surface-subtle` `#1B2127`，选中行 `surface-selected` `#0F3B38`（`brand.container`），导航项悬停 `sidebar-hover` `#161C21`。侧栏比窗口底色亮一级，和 macOS 深色侧栏一致；当前导航项仍用 `surface`，比侧栏亮。
+- **分段控件底槽** `control-track` `#05080A` 是唯一比窗口底色暗的颜色：底槽在深色下凹进去，选中项用 `surface`。
+- **文字**四级：`text` `#F2F5F7`（规范的 `text.primary`，不用纯白）、`text-secondary` `#B4BDC4`、`text-tertiary` `#A6B0B8`、`text-muted` `#9AA4AC`。`text-muted` 在 `surface-selected` 上仍有 4.9:1，在 `surface` 上 6.8:1。
+- **品牌色** `brand` `#2EE6D2`，同样不在界面内使用。
+- **强调色** `primary` `#26D0BE`（规范的 `brand.fill`），悬停 `primary-hover` `#3ADBCA`，按下 `primary-pressed` `#4FE3D3`：深色下越操作越亮，与浅色下越操作越暗一样，都是拉开与底色的差距。主按钮上的文字 `on-primary` 用规范的 `brand.onPrimary` `#00201D`，三种状态上的对比度为 8.9、9.9、10.8。`primary` 用作线条、图标和焦点环时，在窗口底色上 9.9:1、`surface` 上 9.0:1、`surface-selected` 上 6.4:1。
+- **链接** `link` `#5EEBDC`（`brand.text`），悬停 `link-hover` `#9FF3EA`，同样是悬停变亮；**INFO** 级别 `info` `#62AFFF`。
+- **线条**都比 `surface` 亮，深色下靠亮线勾边：`divider` `#292D32`、`border` `#30363C`、`border-button` `#414950`。`border-control` `#7F8A93` 在 `surface` 上 4.9:1、窗口底色上 5.5:1、`surface-selected` 上 3.5:1，满足非文字 3:1；开关的圆钮（`surface`）在关闭轨道上 4.9:1，在开启轨道（`primary`）上 9.0:1。
+- **状态色**取规范的深色 `status.*-text`：`success` `#32D583`、`warning` `#FDB022`、`latency-poor` `#F38B5E`、`danger` `#FF8077`（规范的 `#FF6B60` 在 `surface-selected` 上不到 4.5:1，提亮一档）。它们在所有深色底色上都不低于 4.5:1。
+- **图表**：下载 `primary` `#26D0BE`，上传 `chart-upload` `#F28A4B`（`surface` 上 7.0:1），参考线 `divider`。
 - **半透明色**改为纯黑加不透明度。暗底上的阴影不明显，所以比浅色更深；浮层的层次主要靠 1px `border` 亮边和更亮的 `surface`：
   - `scrim` `#00000080`：50%；
   - `shadow-overlay` `#00000066`：40%；
@@ -621,7 +625,7 @@ Solaris 是 Windows 与 macOS 上的 mihomo 图形客户端，界面用 PySide6 
 
 ## Typography
 
-Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。拉丁正文用 **Inter**（400、500、600），数据和代码用 **JetBrains Mono**（400）；中文及缺少的中文标点用 **Noto Sans SC**（400、500、600），缺少的普通符号用 **Noto Sans Symbols 2**，彩色 Emoji 用 **Noto Color Emoji**。字体放在 `src/solaris/ui/fonts/`，各自的 `OFL.txt` 一并分发；固定字体版本、来源和 SHA-256，不在运行时下载字体。中文可使用包含这些字重的可变字体。
+Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。拉丁正文用 **Inter**（400、500、600），数据和代码用 **JetBrains Mono**（400）；中文及缺少的中文标点用 **Noto Sans SC**（400、500、600），缺少的普通符号用 **Noto Sans Symbols 2**，彩色 Emoji 用 **Noto Color Emoji**。字体放在 `src/openweir/ui/fonts/`，各自的 `OFL.txt` 一并分发；固定字体版本、来源和 SHA-256，不在运行时下载字体。中文可使用包含这些字重的可变字体。
 
 在加载 QML 前注册全部字体，并分别设置文字字体族的回退顺序与 Emoji 字体；正文、输入框、应用内菜单、节点名、日志和编辑器共用这套规则。Emoji 使用完整序列匹配，不能仅为单个码点指定普通字体。两端均优先使用内置字体；其他文字体系、超出字体覆盖的字符才交给系统兜底。系统兜底不保证两端字形一致，不能宣称覆盖全部 Unicode。字体资源缺失或注册失败必须可诊断；缺字不修改原文，复制和导出仍保留完整内容。系统文件选择器、权限提示和独立 Win32 安装器遵循各自原生界面的约定（见 Components）。
 
@@ -648,7 +652,7 @@ Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。�
 - 会跳动的数字（速率、计时、计数）一律等宽，避免抖动；静态的小数字可以用 Inter，但要开启等宽数字特性 `tnum`。
 - 一个界面最多三种字重：400、500、600。不使用 700 以上的粗体，也不用超过 18px 的字号。
 - 文案以名词和短语为主，不写解释性副标题。需要说明时放在行内第二行，用 `caption`，不超过一句。
-- **定位中立**：Solaris 是网络代理客户端。文案只描述功能本身，用"代理""节点""订阅""规则""出口"这些中性的词；不提"机场"
+- **定位中立**：OpenWeir 是网络代理客户端。文案只描述功能本身，用"代理""节点""订阅""规则""出口"这些中性的词；不提"机场"
   "翻墙""科学上网"一类说法，不暗示特定用途、地区或服务商。
 - **只写结果，不讲实现**：说明文字告诉用户会发生什么、要注意什么，不解释内部做法（如"基础段""平台补丁""准入""拼装"）。
   对话框正文一般一两句；更多细节写进文档，不放进界面。
@@ -759,20 +763,20 @@ Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。�
   嵌套时内层圆角等于外层减去内边距，例如分段控件底槽 6px、内边距 2px，选项 4px；菜单 8px、内边距 4px，菜单项 4px。浮层不使用比 `md` 更大的圆角。
 - **线宽**一律 1px；单选圈和复选框 1.5px。
 - **图标**：线性图标，24 网格、2px 描边、圆角端点与拐角（与 Lucide 同一风格）。导航 18px，行内 14–16px。不使用填充图标、插画或 emoji；
-  唯一的例外是品牌标记的实心内核。
-- **品牌标记"日冕"**：实心的圆形内核，外面一圈在右上方留缺口的圆环（24 网格：内核半径 3.6，圆环半径 8，从 -40° 顺时针到
-  250°，缺口 70°）。侧栏左上角的 30px `text` 色方块里画 `surface` 色的单色标记（浅色外观下是深底白标）；应用图标是石墨底（`#15171C`）的圆角方块、白色圆环和
-  `primary` 蓝色内核，macOS 按 1024 画布上 824 的网格留边，32px 及以下加粗圆环和内核。所有尺寸由
-  `scripts/gen_icons.py` 从同一组几何参数生成，母版在 `ui/brand/`，`.icns`、`.ico` 在 `package/icons/`。
+  唯一的例外是实心的品牌标记。
+- **品牌标记**：OpenWeir 标记，来源是 assets 仓库的 `openweir.svg`（100 单位视框，无填充色），用法按 design 仓库的品牌规则。
+  界面内只用不带底色的单色标记：侧栏左上角 30px，颜色 `text`（浅色下黑色 `#0B0F12`，深色下白色 `#F2F5F7`）；`Icons.qml` 里是缩放到 24 网格的实心路径。应用图标是 `#00B3A4` 底的圆角方块（圆角为边长的 22%）里 `#00201D` 的标记，macOS 按
+  1024 画布上 824 的网格留边。标记不加描边、阴影或渐变，最小 16px。所有尺寸由 `scripts/gen_icons.py` 生成，母版在 `ui/brand/`，
+  `.icns`、`.ico` 在 `package/icons/`。
 
 ## Components
 
 - **Windows 安装器**：使用独立的 Win32 界面，NSIS 负责安装事务，不显示默认向导页面。
   - 窗口：客户区为 `installer-width` × `installer-height`（640 × 440），按 DPI 缩放；保留系统标题栏、窗口菜单和最小化。
     上部内容区用 `surface`，24px 外边距；下部是 80px 高的按钮带，用 `background`，上沿一条 `border` 分隔线。
-    Windows 11 上标题栏用 `DWMWA_CAPTION_COLOR` 设为内容区颜色，Windows 10 保留系统标题栏。标题栏写「Solaris 安装程序」，
-    卸载时写「Solaris 卸载程序」。
-  - 头部只有一个：48px 应用图标（深色外观下仍是石墨底），右边是 `title` 标题和一行 `caption`、`text-muted` 的副标题
+    Windows 11 上标题栏用 `DWMWA_CAPTION_COLOR` 设为内容区颜色，Windows 10 保留系统标题栏。标题栏写「OpenWeir 安装程序」，
+    卸载时写「OpenWeir 卸载程序」。
+  - 头部只有一个：48px 应用图标（深色外观下仍是深海青底），右边是 `title` 标题和一行 `caption`、`text-muted` 的副标题
     「版本 1.0.0 · Windows x64」（ARM64 包写 ARM64）；更新时写「0.9.4 → 1.0.0 · Windows x64」，旧版本取自卸载信息的
     `DisplayVersion`。下面是一段 `body-md`、`text-secondary` 的说明。
   - 安装：「安装位置」（`section-label`）下面是 32px 高的输入框（界面字体，不用等宽字体）和 88px 宽的「浏览…」。内容区底部是
@@ -786,15 +790,15 @@ Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。�
   - 进行中、完成、失败共用一份步骤清单，跟随 NSIS 报告的实际步骤，不编造百分比：已完成是 `success` 实心勾，当前是 `primary`
     转圈（禁用动画时是静态圆弧），等待是 `border-button` 空心圆，失败是 `danger` 实心叉；当前和失败的一步用
     `body-md-strong`，等待的步骤用 `text-muted`。
-    - 安装：检查安装位置、复制应用文件、注册 Solaris、启动后台服务。
-    - 更新：停止 Solaris 和后台服务、替换应用文件、注册 Solaris、启动后台服务。
-    - 卸载：关闭 Solaris、移除后台服务、移除应用文件；选了删除数据时再加「删除订阅、设置和日志」。
+    - 安装：检查安装位置、复制应用文件、注册 OpenWeir、启动后台服务。
+    - 更新：停止 OpenWeir 和后台服务、替换应用文件、注册 OpenWeir、启动后台服务。
+    - 卸载：关闭 OpenWeir、移除后台服务、移除应用文件；选了删除数据时再加「删除订阅、设置和日志」。
 
     完成和失败时，图标右下角加 20px 的 `success` / `danger` 状态角标，外圈 2px `surface`。失败时说明文字就是 NSIS 的错误信息
     （第一行，全文在详细信息里），失败的一步标红，之后的步骤保持等待。
   - 按钮带：左侧是「显示详细信息 / 隐藏详细信息」文字按钮（`link` 色，箭头展开时朝下），展开后日志框替换步骤清单，窗口大小不变。
-    右侧按钮 32px 高、至少 112px 宽，文字更长时加宽（"Open Solaris"）；动作按钮在左、取消或关闭在右，默认按钮用
-    `button-primary`，禁用时按 `opacity.disabled` 变淡。进行中右侧不放按钮，标题栏关闭键禁用。安装、更新完成是「打开 Solaris」
+    右侧按钮 32px 高、至少 112px 宽，文字更长时加宽（"Open OpenWeir"）；动作按钮在左、取消或关闭在右，默认按钮用
+    `button-primary`，禁用时按 `opacity.disabled` 变淡。进行中右侧不放按钮，标题栏关闭键禁用。安装、更新完成是「打开 OpenWeir」
     和「关闭」；卸载完成和失败只有「关闭」。
   - 控件保留 Win32 的键盘和辅助功能语义：Tab/Enter/Esc 可操作，键盘操作显示系统焦点框，步骤的读屏名称带上状态。
     高对比度时全部改用系统颜色。英文用随包 Inter，中文优先 Microsoft YaHei UI / Microsoft YaHei；缺少中文补充字体时回退
@@ -808,13 +812,13 @@ Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。�
   - 当前项使用白底、600 字重，图标改为 `primary`，并带 Elevation 中规定的轻阴影。
   - 侧栏底部用 8px 圆角的浅底块显示服务状态：状态圆点、一行状态文字、内核与协议版本（中文一行，英文分两行，见「英文文案」）。内核版本只写版本号，如 `v1.19.33`，不带伪版本的时间戳和提交哈希，与设置页「关于」相同。
 - **托盘图标**：
-  - 图形是单色的"日冕"标记，画在 20 单位的视框里，圆环描边 2.4，比界面图标粗，在 16–22px 的托盘尺寸下仍清楚；导出为 32px 的 SVG，放在 `ui/tray/`，由 `scripts/gen_icons.py` 生成。
-  - macOS 用模板图（黑色加不透明度），由系统按菜单栏外观着色。Windows 按任务栏的深浅各备一套：浅色任务栏用浅色外观的 `text`（`#15171C`），深色任务栏用白色。任务栏的深浅取系统的「默认 Windows 模式」，不取应用的外观，应用固定为深色时托盘图标也不跟着变。
+  - 图形是单色的 OpenWeir 标记（实心，没有细线，在 16–22px 的托盘尺寸下仍清楚）；导出为 32px 的 SVG，放在 `ui/tray/`，由 `scripts/gen_icons.py` 生成。
+  - macOS 用模板图（黑色加不透明度），由系统按菜单栏外观着色。Windows 按任务栏的深浅各备一套：浅色任务栏用 `#0E0E0E`，深色任务栏用 `#EDEDED`（品牌规则的单色取值）。任务栏的深浅取系统的「默认 Windows 模式」，不取应用的外观，应用固定为深色时托盘图标也不跟着变。
   - 隧道未运行时整个图形 45% 不透明。不加彩色角标、状态圆点或第二种图形。
-  - 提示文字写「应用名 · 状态」，如「Solaris · 已连接」。
-  - 托盘菜单是系统原生菜单，外观跟随平台，不套用下文应用内菜单的样式。依次是：状态（不可点）、连接 / 断开、「出站模式」子菜单（单选）、打开主窗口、「退出 Solaris」（先断开连接再退出），各组之间用分隔线。子菜单只出现在这里，是「不做多级子菜单」的例外。
+  - 提示文字写「应用名 · 状态」，如「OpenWeir · 已连接」。
+  - 托盘菜单是系统原生菜单，外观跟随平台，不套用下文应用内菜单的样式。依次是：状态（不可点）、连接 / 断开、「出站模式」子菜单（单选）、打开主窗口、「退出 OpenWeir」（先断开连接再退出），各组之间用分隔线。子菜单只出现在这里，是「不做多级子菜单」的例外。
   - Windows 上单击或双击图标打开主窗口，右键打开菜单；macOS 上单击打开菜单。
-  - macOS 上主窗口隐藏时，Solaris 只留在菜单栏，Dock 和 ⌘Tab 里都没有它；窗口显示时回到 Dock，顶部菜单栏也换成 Solaris 的。最小化的窗口仍在 Dock 里。
+  - macOS 上主窗口隐藏时，OpenWeir 只留在菜单栏，Dock 和 ⌘Tab 里都没有它；窗口显示时回到 Dock，顶部菜单栏也换成 OpenWeir 的。最小化的窗口仍在 Dock 里。
 - **页面标题栏**：见 Layout。连接状态放在概览页标题位置，写作「已连接 / 未连接」，状态文字写运行时长。标题栏里不放连接按钮。
 - **连接开关**：概览页「出站」分组的第一行，标签「连接」，右侧是普通开关。这是界面上唯一的连接控件，概览页不再放
   「TUN 模式」「系统代理」开关。打开即连接，关闭即断开；正在连接或断开时开关不可操作，这一行第二行用 `caption` 写
@@ -833,10 +837,10 @@ Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。�
     行内提供紧凑的「安装指引…」按钮。系统尚未完成启用时分别写「网络扩展尚未就绪」「按系统提示完成设置后重试」。
     这两种状态不报作连接失败，不把重启写作安装步骤，也不因上一次结果禁止重试连接。
     收到这两种结果时显示主窗口、切到概览并打开指引；关闭指引后状态与入口保留，连接成功后清除。
-  - **安装指引对话框**：复用 `dialog-wide`，标题「允许 Solaris 的网络扩展」。正文先说明连接需要授权，再用三段编号文字
-    依次写「打开『登录项与扩展』」「允许 Solaris」「返回这里继续连接」；每段用 `body-sm`，段间 16px，路径与操作说明
+  - **安装指引对话框**：复用 `dialog-wide`，标题「允许 OpenWeir 的网络扩展」。正文先说明连接需要授权，再用三段编号文字
+    依次写「打开『登录项与扩展』」「允许 OpenWeir」「返回这里继续连接」；每段用 `body-sm`，段间 16px，路径与操作说明
     可以换行。第一段提供次要按钮「打开系统设置」，明确路径「系统设置 › 通用 › 登录项与扩展」；第二段指出「网络扩展」
-    右侧的信息按钮和 Solaris 的开关；第三段说明继续时可能出现添加 VPN 配置的系统询问。底部是「取消」和默认主按钮
+    右侧的信息按钮和 OpenWeir 的开关；第三段说明继续时可能出现添加 VPN 配置的系统询问。底部是「取消」和默认主按钮
     「继续连接」，只有用户点击继续才重试；仍未允许时保留指引。连接期间按钮禁用、默认按钮写「正在连接…」，Esc 暂不关闭。
     无法打开系统设置时在正文下方用 `input-error` 提示手动按路径打开，不丢掉指引。系统尚未完成启用时用普通宽度的对话框，
     标题「网络扩展尚未就绪」，说明按系统提示完成设置，底部是「取消」和默认主按钮「重试连接」。每次重试重新确认系统状态，
@@ -844,8 +848,8 @@ Windows 与 macOS 共用随包字体，字号、字重和回退顺序一致。�
 - **分组与行**：
   - **macOS 系统扩展维护**：设置页右列在「启动」与「关于」之间增加「系统扩展」分组，仅安装版的 macOS 宿主显示。
     一行「网络扩展」，第二行说明卸载前可停用且本机数据保留，右侧是普通紧凑按钮「停用…」（失败或待系统处理时为「重试…」）。
-    这是只有一个维护动作的入口，不另套「更多」菜单。按钮先打开破坏性确认框「停用 Solaris 的网络扩展？」，说明会断开连接、
-    移除 Solaris 的 VPN 配置，保留订阅、设置与凭据；默认按钮为「取消」，确认按钮为「停用」。进行中按钮与连接操作禁用，
+    这是只有一个维护动作的入口，不另套「更多」菜单。按钮先打开破坏性确认框「停用 OpenWeir 的网络扩展？」，说明会断开连接、
+    移除 OpenWeir 的 VPN 配置，保留订阅、设置与凭据；默认按钮为「取消」，确认按钮为「停用」。进行中按钮与连接操作禁用，
     行内写「正在停用…」。只有系统确认停用且 VPN 配置清理完成后才写「停用已完成，下次连接时会重新启用」；
     系统尚未完成时用 `warning` 写待处理提示并允许重试，失败用 `danger` 写原因，系统中取消时说明连接保持断开。
   - 分组标题用 `section-label`；可以在右侧放一个文字链接（如「管理」）。

@@ -24,7 +24,7 @@ from typing import Any
 
 import yaml
 
-from solaris.host.base import (
+from openweir.host.base import (
     DELAY_TESTS,
     EXPORT_SHARE,
     LOG_LEVELS,
@@ -60,9 +60,9 @@ from solaris.host.base import (
     bundled_geo_categories,
     taken_over,
 )
-from solaris.models.mesh import MeshStore
-from solaris.models.plans import WARP, default_plan
-from solaris.models.profiles import (
+from openweir.models.mesh import MeshStore
+from openweir.models.plans import WARP, default_plan
+from openweir.models.profiles import (
     KIND_FILE,
     KIND_SUBSCRIPTION,
     Profile,
@@ -70,7 +70,7 @@ from solaris.models.profiles import (
     ProfileList,
     Usage,
 )
-from solaris.models.routing import (
+from openweir.models.routing import (
     DEFAULT_INFO_PATTERN,
     MODE_PROFILE,
     Plan,
@@ -78,8 +78,8 @@ from solaris.models.routing import (
     PlanRule,
     RoutingStore,
 )
-from solaris.models.store import ProfileStore
-from solaris.models.subscription import Download, EntityTag
+from openweir.models.store import ProfileStore
+from openweir.models.subscription import Download, EntityTag
 from tests.support.simulated_core import (
     VPNGATE_NAMES,
     check_config,
@@ -96,7 +96,7 @@ GB = 1024**3
 MB = 1024**2
 
 # What the core reports: mihomo pinned to a commit by go.mod replace (D38) has a pseudo-version.
-CORE_VERSION = "v1.19.33-0.20261103155416-c2de0f865c7e"
+CORE_VERSION = "openweir-v1.0.0+v1.19.34-0.20261120142920-7d3383e170ce"
 
 NODES: dict[str, tuple[str, int]] = {  # a delay of 0 is a failed test
     "香港 01": ("VLESS", 68),
@@ -1197,7 +1197,7 @@ def seed_long_plan(store: ProfileStore) -> Plan:
     """A plan with a long name in each place the routing page shows one: its own, a custom
     group (LONG_PLAN_GROUP), the rules to it, a mesh network (LONG_MESH) and the WARP exit
     through the group. The plan is stored, not chosen."""
-    network = MeshNetwork("long-mesh", LONG_MESH, TailscaleSettings(hostname="solaris"), "g-long")
+    network = MeshNetwork("long-mesh", LONG_MESH, TailscaleSettings(hostname="openweir"), "g-long")
     MeshStore(store.database).put(network)
     plan = default_plan(name=LONG_PLAN)
     group = PlanGroup("g-long", "custom", "select", LONG_PLAN_GROUP, {"sources": ["sample-b"]})

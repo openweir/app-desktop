@@ -7,12 +7,12 @@ import pytest
 from PySide6.QtCore import QObject
 from pytestqt.qtbot import QtBot
 
-from solaris.desktop.login import LoginItemError, LoginItemStatus
-from solaris.host.base import RunOptions
-from solaris.models.settings import DatabaseSettingsStore, Settings
-from solaris.models.store import ProfileStore, open_database
-from solaris.viewmodels import settings as settings_view_model
-from solaris.viewmodels.composition import ViewModels, compose
+from openweir.desktop.login import LoginItemError, LoginItemStatus
+from openweir.host.base import RunOptions
+from openweir.models.settings import DatabaseSettingsStore, Settings
+from openweir.models.store import ProfileStore, open_database
+from openweir.viewmodels import settings as settings_view_model
+from openweir.viewmodels.composition import ViewModels, compose
 from tests.support import simulated
 from tests.support.simulated import SimulatedFetcher, SimulatedHost, seed_profiles
 from tests.support.storage import refuse_writes
@@ -64,7 +64,7 @@ def view_models(qtbot: QtBot, tmp_path: Path, login_item: FakeLoginItem) -> Iter
 
 def test_about_shows_the_versions(qtbot: QtBot, view_models: ViewModels) -> None:
     settings = view_models.settings
-    qtbot.waitUntil(lambda: prop(settings, "coreVersion") == "v1.19.33")
+    qtbot.waitUntil(lambda: prop(settings, "coreVersion") == "openweir-v1.0.0")
     assert prop(settings, "license") == "GPL-3.0-only"
 
 
@@ -72,7 +72,7 @@ def test_a_core_without_a_version_shows_a_dash(
     qtbot: QtBot, view_models: ViewModels, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings = view_models.settings
-    qtbot.waitUntil(lambda: prop(settings, "coreVersion") == "v1.19.33")
+    qtbot.waitUntil(lambda: prop(settings, "coreVersion") == "openweir-v1.0.0")
     monkeypatch.setattr(simulated, "CORE_VERSION", "")  # a replace pointing at a directory
     settings.refreshInfo()
     qtbot.waitUntil(lambda: prop(settings, "coreVersion") == "—")
