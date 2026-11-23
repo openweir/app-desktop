@@ -18,6 +18,7 @@ require (
 	github.com/metacubex/tls v0.1.9
 	github.com/metacubex/zerotier-go v0.0.0-20260813124750-13fa6f45da5f
 	github.com/openweir/cronet-go v0.0.0-20261120115440-78366bd1e919
+	github.com/openweir/subconv v0.5.0
 	go.yaml.in/yaml/v3 v3.0.5
 	golang.org/x/mod v0.41.0
 	golang.org/x/sys v0.49.0
@@ -179,4 +180,4 @@ require (
 	golang.org/x/tools v0.50.0 // indirect
 )
 
-replace github.com/metacubex/mihomo => github.com/openweir/mihomo v1.19.34-0.20261120115516-04e8cc02b0d9
+replace github.com/metacubex/mihomo => github.com/openweir/mihomo v1.19.34-0.20261122175947-8d0770267d54

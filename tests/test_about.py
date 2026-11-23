@@ -555,13 +555,13 @@ def test_export_diagnostics(qtbot: QtBot, tmp_path: Path) -> None:
     assert info["language"] == "zh"
     assert info["exported_at"] == datetime.fromtimestamp(NOW, UTC).isoformat(timespec="seconds")
     host = json.loads(files["host.json"])
-    assert host["info"]["core_version"] == CORE_VERSION  # the screens show only openweir-v1.0.0
+    assert host["info"]["core_version"] == CORE_VERSION  # the screens show only openweir-v1.0.1
     assert host["status"]["state"] == "running"
     assert "www.example.com:443" in files["mihomo.log"]
     assert "WARN  dial failed" in files["mihomo.log"]
 
     settings = json.loads(files["settings.json"])
-    assert settings["settings"]["mixed_port"] == 7890
+    assert settings["settings"]["mixed_port"] == 9347
     assert [p["kind"] for p in settings["profiles"]] == ["subscription", "subscription", "file"]
     assert [p["has_override"] for p in settings["profiles"]] == [False, True, False]
     assert settings["profiles"][0]["active"]

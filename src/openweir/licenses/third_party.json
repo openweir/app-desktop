@@ -1189,10 +1189,20 @@
     },
     {
       "name": "github.com/openweir/mihomo",
-      "version": "v1.19.34-0.20261120115516-04e8cc02b0d9",
+      "version": "v1.19.34-0.20261122175947-8d0770267d54",
       "license": "GPL-3.0-only",
       "kind": "go",
       "url": "https://github.com/openweir/mihomo",
+      "notices": [
+        34
+      ]
+    },
+    {
+      "name": "github.com/openweir/subconv",
+      "version": "v0.5.0",
+      "license": "GPL-3.0-only",
+      "kind": "go",
+      "url": "https://github.com/openweir/subconv",
       "notices": [
         34
       ]

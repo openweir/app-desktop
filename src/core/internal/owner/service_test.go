@@ -97,6 +97,9 @@ type fakeCore struct {
 	resumed []*controlpb.StartRequest
 	stops   int // a take-over's stops
 	stopErr error
+	// resumeErr is what a resume fails with, as when the core cannot open its ports.
+	resumeErr     error
+	failedResumes int
 }
 
 func (c *fakeCore) Running() bool { return c.running }
@@ -126,6 +129,10 @@ func (c *fakeCore) ResumeContext(ctx context.Context, start *controlpb.StartRequ
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if c.resumeErr != nil {
+		c.failedResumes++
+		return c.resumeErr
+	}
 	return c.Resume(start)
 }
 
@@ -151,7 +158,8 @@ func bundled(t *testing.T) string {
 	return dir
 }
 
-// start runs the service as a new process would: Open, then Attach.
+// start runs the service as a new process would: Open, then Attach, whose sign-in it waits
+// for.
 func start(t *testing.T, root string, m *machine) (*Service, *fakeCore, string) {
 	t.Helper()
 	service, home, err := Open(context.Background(), root, bundled(t), m, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -160,7 +168,28 @@ func start(t *testing.T, root string, m *machine) (*Service, *fakeCore, string) 
 	}
 	core := &fakeCore{host: service}
 	service.Attach(core)
+	settle(t, service)
 	return service, core, home
+}
+
+// settle waits until the service has handled the sign-ins and sign-outs it was told of.
+func settle(t *testing.T, s *Service) {
+	t.Helper()
+	eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.sessionJobs) == 0 })
+}
+
+// signIn and signOut report a sign-in or a sign-out as the SCM does, and wait for the service
+// to handle it.
+func signIn(t *testing.T, s *Service, session uint32) {
+	t.Helper()
+	s.SessionChanged(session, true)
+	settle(t, s)
+}
+
+func signOut(t *testing.T, s *Service, session uint32) {
+	t.Helper()
+	s.SessionChanged(session, false)
+	settle(t, s)
 }
 
 // geoData is what home holds of the GEO data, by file name.
@@ -195,9 +224,9 @@ func elevated(sid string, session uint32) peer.Identity {
 
 func profile(systemProxy bool) *controlpb.StartRequest {
 	return &controlpb.StartRequest{
-		Source:    &controlpb.StartRequest_ConfigYaml{ConfigYaml: "mixed-port: 7890\n"},
+		Source:    &controlpb.StartRequest_ConfigYaml{ConfigYaml: "mixed-port: 9347\n"},
 		Overrides: []string{"mode: rule\n"},
-		Options:   &controlpb.RunOptions{SystemProxyEnabled: systemProxy, MixedPort: 7890, TunEnabled: true},
+		Options:   &controlpb.RunOptions{SystemProxyEnabled: systemProxy, MixedPort: 9347, TunEnabled: true},
 	}
 }
 
@@ -362,7 +391,7 @@ func TestTunnelRecoveryIsScopedToLogon(t *testing.T) {
 			if !(kept{home}).wasRunning() {
 				t.Fatal("connection intent was not kept")
 			}
-			// No Close or SignedOut: model a crash or an abrupt power loss.
+			// No Close or sign-out: model a crash or an abrupt power loss.
 			m.sessions = map[uint32]string{tc.session: alice}
 			m.logons = map[uint32]int64{tc.session: tc.logon}
 			service, core, _ = start(t, root, m)
@@ -394,7 +423,7 @@ func TestNewLoginWaitsForExplicitConnection(t *testing.T) {
 	m.sessions = map[uint32]string{}
 	service, core, _ = start(t, root, m)
 	m.sessions[2] = bob
-	service.SignedIn(2)
+	signIn(t, service, 2)
 	if len(core.resumed) != 0 {
 		t.Fatal("resumed for another user")
 	}
@@ -403,7 +432,7 @@ func TestNewLoginWaitsForExplicitConnection(t *testing.T) {
 	if service.ResumeAllowed() {
 		t.Fatal("recovery allowed before logon verification")
 	}
-	service.SignedIn(4)
+	signIn(t, service, 4)
 	if len(core.resumed) != 0 || (kept{home}).wasRunning() {
 		t.Fatal("resumed at a new login")
 	}
@@ -415,17 +444,17 @@ func TestNewLoginWaitsForExplicitConnection(t *testing.T) {
 	if !core.running {
 		t.Fatal("explicit start did not allow same-logon recovery")
 	}
-	service.SignedOut(2)
+	signOut(t, service, 2)
 	if !core.running {
 		t.Fatal("stopped for another user's logoff")
 	}
 	delete(m.sessions, 4)
-	service.SignedOut(4)
+	signOut(t, service, 4)
 	if core.running || (kept{home}).wasRunning() {
 		t.Fatal("owner logoff retained connection intent")
 	}
 	m.sessions[5] = alice
-	service.SignedIn(5)
+	signIn(t, service, 5)
 	if core.running {
 		t.Fatal("resumed after logoff")
 	}
@@ -499,7 +528,7 @@ func TestSystemProxyIsTheOwners(t *testing.T) {
 	if err := service.Applied(profile(true), current); err != nil {
 		t.Fatal(err)
 	}
-	if m.proxies[alice] != sysproxy.Core(7890) || !service.SystemProxyEnabled() {
+	if m.proxies[alice] != sysproxy.Core(9347) || !service.SystemProxyEnabled() {
 		t.Fatalf("alice's proxy = %+v", m.proxies[alice])
 	}
 	if m.proxies[bob] != (sysproxy.Settings{Flags: sysproxy.Direct}) {
@@ -521,12 +550,12 @@ func TestSystemProxyIsTheOwners(t *testing.T) {
 	// Signing out leaves the service unable to write the owner's settings; their next
 	// sign-in restores those settings before a new explicit connection.
 	delete(m.sessions, 1)
-	service.SignedOut(1)
+	signOut(t, service, 1)
 	if _, saved, _ := (kept{home}).previousProxy(); !saved || service.SystemProxyEnabled() {
 		t.Fatalf("saved %v, enabled %v after sign-out", saved, service.SystemProxyEnabled())
 	}
 	m.sessions[3] = alice
-	service.SignedIn(3)
+	signIn(t, service, 3)
 	if core.running || m.proxies[alice] != theirs {
 		t.Fatalf("running %v, proxy %+v before explicit connection", core.running, m.proxies[alice])
 	}
@@ -534,7 +563,7 @@ func TestSystemProxyIsTheOwners(t *testing.T) {
 	if err := service.Applied(profile(true), current); err != nil {
 		t.Fatal(err)
 	}
-	if !core.running || m.proxies[alice] != sysproxy.Core(7890) {
+	if !core.running || m.proxies[alice] != sysproxy.Core(9347) {
 		t.Fatalf("running %v, proxy %+v after sign-in", core.running, m.proxies[alice])
 	}
 	// The service stopping gives them back too, and its next start takes them again.
@@ -543,7 +572,7 @@ func TestSystemProxyIsTheOwners(t *testing.T) {
 		t.Fatalf("proxy %+v after the service stopped", m.proxies[alice])
 	}
 	service, core, _ = start(t, root, m)
-	if !core.running || m.proxies[alice] != sysproxy.Core(7890) {
+	if !core.running || m.proxies[alice] != sysproxy.Core(9347) {
 		t.Fatalf("running %v, proxy %+v after the service started", core.running, m.proxies[alice])
 	}
 	core.running = false
@@ -552,6 +581,57 @@ func TestSystemProxyIsTheOwners(t *testing.T) {
 	}
 	if _, saved, _ := (kept{home}).previousProxy(); saved || m.proxies[alice] != theirs {
 		t.Fatalf("saved %v, proxy %+v after Stop", saved, m.proxies[alice])
+	}
+}
+
+// The system proxy an earlier version pointed at its old port (7890 before 9347, D53) is the
+// service's own, not the owner's: the next connect points it at the port in use, and turning
+// it off gives the owner no proxy rather than one to a port nothing opens. So for settings
+// an earlier version kept as the owner's.
+func TestAStaleSystemProxyOfOursIsReplaced(t *testing.T) {
+	root, m := t.TempDir(), newMachine()
+	if err := SaveRecord(root, Record{SID: alice, Session: 1}); err != nil {
+		t.Fatal(err)
+	}
+	m.sessions[1], m.proxies[alice] = alice, sysproxy.Core(7890)
+	service, core, home := start(t, root, m)
+	core.running = true
+	if err := service.Applied(profile(true), current); err != nil {
+		t.Fatal(err)
+	}
+	if m.proxies[alice] != sysproxy.Core(9347) {
+		t.Fatalf("alice's proxy = %+v after connecting", m.proxies[alice])
+	}
+	unset := sysproxy.Settings{Flags: sysproxy.Direct}
+	if previous, saved, _ := (kept{home}).previousProxy(); !saved || previous != unset {
+		t.Fatalf("kept %+v (%v) as alice's own", previous, saved)
+	}
+	if err := service.SetSystemProxy(false); err != nil {
+		t.Fatal(err)
+	}
+	if m.proxies[alice] != unset {
+		t.Fatalf("alice's proxy = %+v after turning it off", m.proxies[alice])
+	}
+
+	if err := (kept{home}).savePreviousProxy(sysproxy.Core(7890)); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetSystemProxy(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetSystemProxy(false); err != nil {
+		t.Fatal(err)
+	}
+	if m.proxies[alice] != unset {
+		t.Fatalf("alice's proxy = %+v restored from what an earlier version kept", m.proxies[alice])
+	}
+	for _, settings := range []sysproxy.Settings{
+		{Flags: sysproxy.Direct | sysproxy.Proxy, Server: "127.0.0.1:7890"}, // a Clash client's
+		{Flags: sysproxy.Direct | sysproxy.Proxy, Server: "proxy.example:7890", Bypass: sysproxy.Bypass},
+	} {
+		if sysproxy.Ours(settings) {
+			t.Errorf("%+v taken for the service's own", settings)
+		}
 	}
 }
 
@@ -570,19 +650,111 @@ func TestFormerOwnerGetsTheirProxyBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(m.sessions, 1)
-	service.SignedOut(1)
+	signOut(t, service, 1)
 	m.sessions[2] = bob
 	if err := service.Claim(as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
 		t.Fatal(err)
 	}
 	service, _, _ = start(t, root, m)
 	m.sessions[3] = alice
-	service.SignedIn(3)
+	signIn(t, service, 3)
 	if m.proxies[alice] != theirs {
 		t.Fatalf("alice's proxy = %+v", m.proxies[alice])
 	}
 	if _, saved, _ := (kept{Home(root, alice)}).previousProxy(); saved {
 		t.Fatal("alice's settings are still kept")
+	}
+}
+
+// A tunnel that does not come back after a crash takes the system proxy the crashed process
+// left with it, which points at a port nothing listens on: the owner gets theirs back.
+func TestFailedResumeGivesTheProxyBack(t *testing.T) {
+	root, m := t.TempDir(), newMachine()
+	if err := SaveRecord(root, Record{SID: alice, Session: 1}); err != nil {
+		t.Fatal(err)
+	}
+	theirs := sysproxy.Settings{Flags: sysproxy.Direct}
+	m.sessions[1], m.proxies[alice] = alice, theirs
+	service, core, home := start(t, root, m)
+	core.running = true
+	if err := service.Applied(profile(true), current); err != nil {
+		t.Fatal(err)
+	}
+	// A crash: no Close. The next process's core cannot open the mixed port.
+	service, _, err := Open(context.Background(), root, bundled(t), m, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	core = &fakeCore{host: service, resumeErr: errors.New("apply_failed: listen tcp 127.0.0.1:7890: address already in use")}
+	service.Attach(core)
+	settle(t, service)
+	if core.failedResumes != 1 || core.running {
+		t.Fatalf("%d failed resumes, running %v", core.failedResumes, core.running)
+	}
+	if m.proxies[alice] != theirs || service.SystemProxyEnabled() {
+		t.Fatalf("alice's proxy = %+v", m.proxies[alice])
+	}
+	if _, saved, _ := (kept{home}).previousProxy(); saved {
+		t.Fatal("alice's settings are still kept")
+	}
+}
+
+// A claim by someone else names them the owner before the process exits for them. As it
+// exits, the settings it kept in the former owner's home still go back to her, at once if she
+// is signed in, or else at her next sign-in; the claimant's own settings stay as they are.
+func TestClaimRestartGivesTheProxyToTheFormerOwner(t *testing.T) {
+	for _, signedIn := range []bool{false, true} {
+		t.Run(fmt.Sprintf("signed in %v", signedIn), func(t *testing.T) {
+			root, m := t.TempDir(), newMachine()
+			if err := SaveRecord(root, Record{SID: alice, Session: 1}); err != nil {
+				t.Fatal(err)
+			}
+			theirs := sysproxy.Settings{Flags: sysproxy.Direct | sysproxy.AutoProxyURL, AutoConfigURL: "http://corp/pac"}
+			bobs := sysproxy.Settings{Flags: sysproxy.Direct}
+			m.sessions[1], m.proxies[alice] = alice, theirs
+			service, core, home := start(t, root, m)
+			core.running = true
+			if err := service.Applied(profile(true), current); err != nil {
+				t.Fatal(err)
+			}
+			// Her sign-out stops the tunnel, but the service cannot write her settings then.
+			delete(m.sessions, 1)
+			signOut(t, service, 1)
+			m.sessions[2], m.proxies[bob] = bob, bobs
+			if err := service.Claim(as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
+				t.Fatalf("claim = %v", err)
+			}
+			if signedIn {
+				m.sessions[3] = alice // before the service heard of it
+			}
+			service.Close()
+			if m.proxies[bob] != bobs {
+				t.Fatalf("bob's proxy = %+v", m.proxies[bob])
+			}
+			if _, saved, _ := (kept{Home(root, bob)}).previousProxy(); saved {
+				t.Fatal("alice's settings were kept as bob's")
+			}
+			_, saved, _ := (kept{home}).previousProxy()
+			if signedIn && (saved || m.proxies[alice] != theirs) {
+				t.Fatalf("saved %v, alice's proxy %+v as the service stopped", saved, m.proxies[alice])
+			}
+			if !signedIn && (!saved || m.proxies[alice] != sysproxy.Core(9347)) {
+				t.Fatalf("saved %v, alice's proxy %+v while she is away", saved, m.proxies[alice])
+			}
+			if record, _, _ := LoadRecord(root); record != (Record{SID: bob, Session: 2}) {
+				t.Fatalf("record = %+v", record)
+			}
+
+			service, _, _ = start(t, root, m)
+			m.sessions[4] = alice
+			signIn(t, service, 4)
+			if m.proxies[alice] != theirs || m.proxies[bob] != bobs {
+				t.Fatalf("alice's proxy %+v, bob's %+v", m.proxies[alice], m.proxies[bob])
+			}
+			if _, saved, _ := (kept{home}).previousProxy(); saved {
+				t.Fatal("alice's settings are still kept")
+			}
+		})
 	}
 }
 
@@ -606,7 +778,7 @@ func TestAdministratorTakesOver(t *testing.T) {
 	if err := service.TakeOver(as(bob, 2), core.stop); !errors.Is(err, control.ErrOwnedByOtherUser) {
 		t.Fatalf("a take-over without an administrator's rights: %v", err)
 	}
-	if core.stops != 0 || !core.running || m.restarts != 0 || m.proxies[alice] != sysproxy.Core(7890) {
+	if core.stops != 0 || !core.running || m.restarts != 0 || m.proxies[alice] != sysproxy.Core(9347) {
 		t.Fatalf("%d stops, running %v, %d restarts", core.stops, core.running, m.restarts)
 	}
 	core.stopErr = errors.New("stuck")
@@ -650,7 +822,7 @@ func TestAdministratorTakesOver(t *testing.T) {
 		t.Fatalf("admit the former owner: %v", err)
 	}
 	m.sessions[3] = alice
-	service.SignedIn(3)
+	signIn(t, service, 3)
 	if len(core.resumed) != 0 {
 		t.Fatalf("resumed %v", core.resumed)
 	}
@@ -684,12 +856,12 @@ func TestTakeOverKeepsTheProxyForTheNextSignIn(t *testing.T) {
 	if err := service.TakeOver(elevated(bob, 2), core.stop); !errors.Is(err, control.ErrRestarting) {
 		t.Fatalf("take-over = %v", err)
 	}
-	if _, saved, _ := (kept{home}).previousProxy(); !saved || m.proxies[alice] != sysproxy.Core(7890) {
+	if _, saved, _ := (kept{home}).previousProxy(); !saved || m.proxies[alice] != sysproxy.Core(9347) {
 		t.Fatalf("saved %v, alice's proxy %+v", saved, m.proxies[alice])
 	}
 	service, _, _ = start(t, root, m)
 	m.sessions[3] = alice
-	service.SignedIn(3)
+	signIn(t, service, 3)
 	if m.proxies[alice] != theirs {
 		t.Fatalf("alice's proxy = %+v", m.proxies[alice])
 	}

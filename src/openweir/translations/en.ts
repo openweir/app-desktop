@@ -2765,8 +2765,8 @@ prepend-rules:
         <translation>Import subscription file</translation>
     </message>
     <message>
-        <source>YAML 配置 (*.yaml *.yml)</source>
-        <translation>YAML profiles (*.yaml *.yml)</translation>
+        <source>订阅文件 (*.yaml *.yml *.json *.txt)</source>
+        <translation>Subscription files (*.yaml *.yml *.json *.txt)</translation>
     </message>
     <message>
         <source>所有文件 (*)</source>
@@ -2868,6 +2868,24 @@ prepend-rules:
         <translation>
             <numerusform>Update every %n hour</numerusform>
             <numerusform>Update every %n hours</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>路由模板使用中</source>
+        <translation>Routing template in use</translation>
+    </message>
+    <message numerus="yes">
+        <source>略去 %n 个节点</source>
+        <translation>
+            <numerusform>%n node left out</numerusform>
+            <numerusform>%n nodes left out</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>略去 %n 条规则</source>
+        <translation>
+            <numerusform>%n rule left out</numerusform>
+            <numerusform>%n rules left out</numerusform>
         </translation>
     </message>
     <message>

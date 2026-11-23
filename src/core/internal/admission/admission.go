@@ -15,6 +15,7 @@ import (
 	"fmt"
 
 	"github.com/metacubex/mihomo/common/yaml"
+	"github.com/openweir/subconv/rules"
 
 	"github.com/openweir/app-desktop/src/core/internal/compose"
 )
@@ -63,6 +64,9 @@ type Host struct {
 	// Warn is told of a change the pipeline makes beyond what the profile asked, as it
 	// makes it, for the engine's log; nil drops them.
 	Warn func(message string)
+	// Template reads subconv's routing template for a profile of its own whose routing is
+	// missing or too lossy (compose.Normalize, D54); nil keeps every profile's own.
+	Template *rules.Client
 }
 
 // RunOptions are the host's settings that the pipeline lays over the user's profile.
@@ -112,9 +116,14 @@ func Prepare(profile Profile, host Host) (*Prepared, error) {
 	if profile.Options.TUN && host.Tun == TunNone {
 		return nil, fmt.Errorf("%w: this host never creates a TUN", ErrUnsupported)
 	}
-	doc, composed, err := document(profile)
+	doc, composed, base, err := document(profile, host)
 	if err != nil {
 		return nil, invalidConfig(err)
+	}
+	if composed != nil || base {
+		// The base section is the core's: its sniffing follows the TUN, before the overrides,
+		// which may still set it (docs/routing.md §8.6).
+		compose.SniffFor(doc, host.Tun == TunFD || host.Tun == TunOwned && profile.Options.TUN)
 	}
 	if err := applyOverrides(doc, profile.Overrides); err != nil {
 		return nil, invalidConfig(err)
@@ -163,30 +172,28 @@ func invalidConfig(err error) error {
 }
 
 // document is where the pipeline starts: the profile's YAML, or the composed configuration.
-func document(profile Profile) (map[string]any, *compose.Result, error) {
+// base says that a profile's own starts with the base section (compose.Normalized.Base).
+func document(profile Profile, host Host) (doc map[string]any, composed *compose.Result, base bool, err error) {
 	if profile.Composition == nil {
-		doc, err := decodeDocument(profile.Config)
-		return doc, nil, err
+		read, err := decodeDocument(profile.Config, host.Template)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		return read.Profile, nil, read.Base, nil
 	}
-	composed, err := compose.Compose(*profile.Composition)
-	if err != nil {
-		return nil, nil, err
+	if composed, err = compose.Compose(*profile.Composition); err != nil {
+		return nil, nil, false, err
 	}
-	return composed.Config, composed, nil
+	return composed.Config, composed, false, nil
 }
 
-// decodeDocument reads the profile as a generic mapping. Decoding into a map resolves
-// anchors and merge keys, so a patch cannot be bypassed by an alias.
-func decodeDocument(source []byte) (map[string]any, error) {
+// decodeDocument reads the profile as a generic mapping, through subconv in whatever format
+// it came (compose.Normalize, D54): nodes, groups, rules and providers mihomo would refuse
+// are left out rather than failing the profile. Decoding into a map resolves anchors and
+// merge keys, so a patch cannot be bypassed by an alias.
+func decodeDocument(source []byte, template *rules.Client) (*compose.Normalized, error) {
 	if len(bytes.TrimSpace(source)) == 0 {
 		return nil, errors.New("the configuration is empty")
 	}
-	var doc map[string]any
-	if err := yaml.Unmarshal(source, &doc); err != nil {
-		return nil, err
-	}
-	if doc == nil {
-		return nil, errors.New("the configuration is not a YAML mapping")
-	}
-	return doc, nil
+	return compose.Normalize(source, template)
 }

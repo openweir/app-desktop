@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
@@ -8,12 +9,15 @@ import pytest
 from PySide6.QtCore import QObject
 from pytestqt.qtbot import QtBot
 
-from openweir.host.base import TAKEOVER_NONE, HostError, HostStatus, RunOptions
+from openweir.host.base import TAKEOVER_NONE, HostError, HostInfo, HostStatus, RunOptions
 from openweir.host.service import ServiceHost
 from openweir.host.transport import Streams
 from openweir.models.profiles import ProfileError
 from openweir.models.store import ProfileStore
+from openweir.viewmodels.common.async_runner import AsyncRunner
 from openweir.viewmodels.composition import ViewModels, compose
+from openweir.viewmodels.logs import HIDDEN_POLL_MS, POLL_MS
+from openweir.viewmodels.shell import ShellViewModel
 from tests.support.simulated import SAMPLE_CONFIG, SimulatedFetcher, SimulatedHost, seed_profiles
 from tests.support.storage import has_config, has_override
 
@@ -41,6 +45,45 @@ def view_models(qtbot: QtBot, tmp_path: Path) -> Iterator[ViewModels]:
     built.shutdown()
 
 
+def test_service_reads_do_not_pile_up(qtbot: QtBot) -> None:
+    """A service that answers slowly is not asked again by each poll meanwhile; a read asked
+    for while one is on its way follows it, once."""
+
+    class SlowHost:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.answer = threading.Event()
+
+        async def get_info(self) -> HostInfo:
+            self.calls += 1
+            while not self.answer.is_set():
+                await asyncio.sleep(0.01)
+            return HostInfo(1, "dev", "v1.19.33", "stopped", "available")
+
+    host = SlowHost()
+    runner = AsyncRunner()
+    runner.start()
+    shell = ShellViewModel(host, runner)  # pyright: ignore[reportArgumentType]
+    try:
+        shell.refreshService()
+        qtbot.waitUntil(lambda: host.calls == 1)
+        shell._poll()
+        shell._poll()
+        shell.refreshService()  # as when the system extension's maintenance finished
+        shell.refreshService()
+        qtbot.wait(100)
+        assert host.calls == 1
+        assert not prop(shell, "serviceAvailable")
+        host.answer.set()
+        qtbot.waitUntil(lambda: host.calls == 2)
+        qtbot.waitUntil(lambda: prop(shell, "serviceAvailable") and not shell._refreshing)
+        qtbot.wait(100)
+        assert host.calls == 2
+        assert prop(shell, "serviceText") == "服务运行中"
+    finally:
+        runner.shutdown()
+
+
 def test_overview_shows_the_running_tunnel(qtbot: QtBot, view_models: ViewModels) -> None:
     overview = view_models.overview
     qtbot.waitUntil(lambda: prop(overview, "nodeName") == "香港 01")
@@ -48,6 +91,60 @@ def test_overview_shows_the_running_tunnel(qtbot: QtBot, view_models: ViewModels
     assert prop(overview, "statusTitle") == "已连接"
     assert prop(overview, "nodeDelay") == "68 ms"
     assert len(prop(overview, "downPoints")) == 40
+
+
+def test_while_the_window_hides_only_the_status_is_polled(
+    qtbot: QtBot, view_models: ViewModels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tray shows the status and controls the connection; the traffic, connections and
+    groups only the window shows. Logs keep arriving, slower."""
+    overview, host = view_models.overview, view_models.host
+    connections, logs = view_models.connections, view_models.logs
+    assert isinstance(host, SimulatedHost)
+    view_models.shell.setPage("connections")
+    qtbot.waitUntil(lambda: prop(overview, "nodeName") == "香港 01")
+    assert connections._timer.isActive()
+
+    view_models.desktop.setWindowShown(False)
+    assert not connections._timer.isActive()
+    assert logs._timer.interval() == HIDDEN_POLL_MS
+    # The refreshes that started before, which the hosts below must not count.
+    qtbot.waitUntil(lambda: not overview._refreshing and not connections._refreshing)
+    calls: list[str] = []
+
+    def counting(name: str) -> Any:
+        call = getattr(host, name)
+
+        def counted(*args: Any) -> Any:
+            calls.append(name)
+            return call(*args)
+
+        return counted
+
+    for name in ("get_status", "poll_traffic", "poll_connections"):
+        monkeypatch.setattr(host, name, counting(name))
+    # The overview's own refreshes, by what they ask for: other pages may still read the groups
+    # once (the proxies page on a connection change), which is not the overview polling them.
+    asked: list[dict[str, bool]] = []
+    refresh = overview._session.refresh
+
+    def recording(**kwargs: bool) -> Any:
+        asked.append(kwargs)
+        return refresh(**kwargs)
+
+    monkeypatch.setattr(overview._session, "refresh", recording)
+    overview.refreshGroups()
+    qtbot.waitUntil(lambda: calls.count("get_status") >= 2 and len(asked) >= 2, timeout=15000)
+    qtbot.waitUntil(lambda: not overview._refreshing)
+    assert set(calls) == {"get_status"}
+    assert all(not a["include_groups"] and not a["include_traffic"] for a in asked)
+    assert prop(overview, "connected")
+
+    view_models.desktop.setWindowShown(True)
+    qtbot.waitUntil(lambda: {"poll_traffic", "poll_connections"} <= set(calls))
+    qtbot.waitUntil(lambda: any(a["include_groups"] and a["include_traffic"] for a in asked))
+    assert connections._timer.isActive()
+    assert logs._timer.interval() == POLL_MS
 
 
 def test_overview_recovers_when_the_service_answers_again(
@@ -180,7 +277,7 @@ def test_overview_actions(qtbot: QtBot, view_models: ViewModels) -> None:
     assert not prop(overview, "connected")
     assert (prop(overview, "connectionOn"), prop(overview, "connectionDetail")) == (False, "")
     assert (prop(overview, "statusTitle"), prop(overview, "statusDetail")) == ("未连接", "")
-    assert prop(overview, "recent") == []
+    assert rows(overview, "recent") == []
     assert prop(overview, "downRate") == "—"
 
     # While stopped the switches show, and change, what the next connection asks for.
@@ -195,9 +292,9 @@ def test_overview_actions(qtbot: QtBot, view_models: ViewModels) -> None:
     qtbot.waitUntil(lambda: not prop(overview, "busy"))
     assert prop(overview, "connected")
     assert host.config is not None
-    assert host.config.options == RunOptions(False, False, mixed_port=7890, tun_stack="mips")
+    assert host.config.options == RunOptions(False, False, mixed_port=9347, tun_stack="mips")
     # With neither, connecting opens the mixed port only.
-    assert prop(overview, "statusDetail").startswith("混合端口 7890 · 已运行 ")
+    assert prop(overview, "statusDetail").startswith("混合端口 9347 · 已运行 ")
 
     # The tray's 连接 / 断开 toggles the same way.
     overview.toggleConnection()
@@ -210,12 +307,12 @@ def test_a_failed_connection_returns_the_switch(qtbot: QtBot, view_models: ViewM
     qtbot.waitUntil(lambda: prop(overview, "connected"))
     overview.setConnected(False)
     qtbot.waitUntil(lambda: not prop(overview, "busy"))
-    host.busy_ports.add(7890)
+    host.busy_ports.add(9347)
     overview.setConnected(True)
     qtbot.waitUntil(lambda: not prop(overview, "busy"))
     assert not prop(overview, "connectionOn")
     assert prop(overview, "connectionFailed")
-    assert prop(overview, "connectionDetail").startswith("配置未能生效")
+    assert prop(overview, "connectionDetail") == "未能打开端口或 TUN：mixed-port 9347"  # noqa: RUF001
     assert prop(overview, "statusDetail") == ""  # the reason is the switch's
     host.busy_ports.clear()
     overview.setConnected(True)
@@ -242,8 +339,8 @@ def test_development_service_opens_the_mixed_port_only(qtbot: QtBot, tmp_path: P
         qtbot.waitUntil(lambda: prop(overview, "connected") and not prop(overview, "busy"))
         assert prop(overview, "connectionDetail") == ""
         assert host.config is not None
-        assert host.config.options == RunOptions(mixed_port=7890, tun_stack="mips")
-        assert prop(overview, "statusDetail").startswith("混合端口 7890 · 已运行 ")
+        assert host.config.options == RunOptions(mixed_port=9347, tun_stack="mips")
+        assert prop(overview, "statusDetail").startswith("混合端口 9347 · 已运行 ")
     finally:
         built.shutdown()
 
@@ -389,6 +486,24 @@ def test_importing_from_a_link(qtbot: QtBot, view_models: ViewModels) -> None:
     assert prop(profiles, "model").rows[-1].autoUpdateLabel == "每 12 小时自动更新"
 
 
+def test_a_subscription_imports_what_the_core_reads(qtbot: QtBot, view_models: ViewModels) -> None:
+    """What the core left out of a subscription (D54) shows on its row; the rest imports."""
+    profiles = view_models.profiles
+    fetcher = view_models.library.profiles._fetcher
+    assert isinstance(fetcher, SimulatedFetcher)
+    fetcher.body = (
+        b"vless://7c8c8c0e-0000-4000-8000-000000000001@a.example:443#Tokyo%2001\n"
+        b"tg://proxy?server=203.0.113.1&port=443&secret=abc\n"
+        b"trojan://secret@b.example:443#Singapore%2001\n"
+    )
+    with qtbot.waitSignal(profiles.imported):
+        profiles.importUrl("https://nodes.example.com/sub", "节点", True)
+    qtbot.waitUntil(lambda: rows(profiles)[-1].leftOut == "略去 1 个节点")
+    row = rows(profiles)[-1]
+    assert row.name == "节点"
+    assert view_models.library.snapshot().get(row.profileId).proxy_count == 2
+
+
 def test_import_failures(qtbot: QtBot, view_models: ViewModels, tmp_path: Path) -> None:
     profiles = view_models.profiles
     profiles.importUrl("not a link", "", True)
@@ -396,10 +511,10 @@ def test_import_failures(qtbot: QtBot, view_models: ViewModels, tmp_path: Path) 
     assert prop(profiles, "summary") == "3 份订阅"  # link failures stay in the form
 
     bad = tmp_path / "bad.yaml"
-    bad.write_text("rules: ['MATCH,NOWHERE']\n", encoding="utf-8")
+    bad.write_text("mode: rule\n", encoding="utf-8")
     profiles.importFile(bad.as_uri())
     qtbot.waitUntil(lambda: prop(profiles, "hasError"))
-    expected = "配置无效：rules[0] [MATCH,NOWHERE] error: proxy [NOWHERE] not found"  # noqa: RUF001
+    expected = "配置无效：a message, not a subscription: mode: rule"  # noqa: RUF001
     assert prop(profiles, "summary") == expected
     profiles.clearImportError()
     assert prop(profiles, "importError") == ""

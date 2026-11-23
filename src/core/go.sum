@@ -218,8 +218,10 @@ github.com/openweir/cronet-go v0.0.0-20261120115440-78366bd1e919 h1:PwSDVmJVhlk3
 github.com/openweir/cronet-go v0.0.0-20261120115440-78366bd1e919/go.mod h1:YXrL2qNQ+z0HdhVgNhvkwSGXDX2W+Etv+V2OlIRWApg=
 github.com/openweir/cronet-go/all v0.0.0-20261120115440-78366bd1e919 h1:WJDQqStuOMQ5ZGXpqE55YdmQBqpiZoDDzrmek1kIK/o=
 github.com/openweir/cronet-go/all v0.0.0-20261120115440-78366bd1e919/go.mod h1:4BrLeQjQbVfkwfjNJwZWJsciTS0ao1e0hujf9N/UFSE=
-github.com/openweir/mihomo v1.19.34-0.20261120115516-04e8cc02b0d9 h1:dXBJUrp0dlGiczJbqPPlarX1WCFidAfuwdgwuxhcSJo=
-github.com/openweir/mihomo v1.19.34-0.20261120115516-04e8cc02b0d9/go.mod h1:PFXs+/LLigdiQDSCICCZcCIm8MknY1ckQXxbtz6Jq7E=
+github.com/openweir/mihomo v1.19.34-0.20261122175947-8d0770267d54 h1:/j8Evq4Y+SW6JWZAHHg3pbVbVM930PE2nwtqL5PN5Yk=
+github.com/openweir/mihomo v1.19.34-0.20261122175947-8d0770267d54/go.mod h1:PFXs+/LLigdiQDSCICCZcCIm8MknY1ckQXxbtz6Jq7E=
+github.com/openweir/subconv v0.5.0 h1:m2GPxm2PshesVkWkvNyQidhe834+sBdnGwdDFXSNo3Q=
+github.com/openweir/subconv v0.5.0/go.mod h1:VWCgKCl3SC1z/R0JD3jyHF6o/0lk4W488uYvYmPWXA4=
 github.com/oschwald/maxminddb-golang v1.12.0 h1:9FnTOD0YOhP7DGxGsq4glzpGy5+w7pq50AS6wALUMYs=
 github.com/oschwald/maxminddb-golang v1.12.0/go.mod h1:q0Nob5lTCqyQ8WT6FYgS1L7PXKVVbgiymefNwIjPzgY=
 github.com/pierrec/lz4/v4 v4.1.14/go.mod h1:gZWDp/Ze/IJXGXf23ltt2EXimqmTUXEy0GFuRQyBid4=

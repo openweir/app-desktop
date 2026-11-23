@@ -428,7 +428,7 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
 | `launch_at_login` | 布尔 | `false` | 本机 | 登录时打开界面；Windows 同时自动连接。以系统里的登录项为准，界面每次读到系统的状态就写回这里 |
 | `tun` | 布尔 | `true` | 本机 | 设置页「接管方式」的 TUN 开关：连接时是否开启 TUN。macOS 上总是开启，不看这一项 |
 | `system_proxy` | 布尔 | `true` | 本机 | 设置页「接管方式」的系统代理开关：连接时是否设置系统代理。只有 Windows 服务设置系统代理 |
-| `mixed_port` | 1024–65535 | 7890 | 本机 | 混合端口，总是覆盖配置里的 `mixed-port` |
+| `mixed_port` | 1024–65535 | 9347 | 本机 | 混合端口，总是覆盖配置里的 `mixed-port`。没改过端口的安装升级后也改用 9347（D53） |
 | `allow_lan` | 布尔 | `false` | 本机 | 允许局域网连接（architecture.md §8"局域网暴露"） |
 | `tun_stack` | `profile`、`system`、`mips`、`gvisor`、`mixed` | `mips` | 本机 | "TUN 协议栈"（D3）：`profile` 是"跟随配置"，用配置里的 `tun.stack`；其余写进 `RunOptions.tun_stack`，盖过配置和覆写（architecture.md §3.1、§3.4）。默认 `mips`，即 mihomo 自己的默认栈 |
 | `include_all_networks` | 布尔 | `false` | 本机 | 仅 macOS（D19）："包含所有网络"，把系统默认绕开隧道的流量也送进隧道，局域网流量除外。写进 VPN 配置的 `includeAllNetworks` 和 `excludeLocalNetworks`，下次连接时生效；打开后 TUN 协议栈不能用 `system` 和 `mixed`（architecture.md §3.4） |
@@ -449,7 +449,7 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
     「正在断开…」，宿主报告 `starting`、`stopping` 时也一样；操作完成后等下一次刷新读到隧道的新状态才结束，
     开关不会先跳回原位。连不上时开关回到关闭，第二行用 `danger` 写原因，留到下一次操作。已连接时概览页标题栏
     写接管方式和运行时长：「TUN 与系统代理 · 已运行 2:14:36」，只开一项时写「TUN」或「系统代理」，两项都没开时
-    写「混合端口 7890」。
+    写「混合端口 9347」。
   - **Windows 唤醒恢复**：`GetStatus` 的 `recovery_state`、`recovery_error` 映射到 `HostStatus`，由概览和托盘共用。
     sleeping、waiting_network、connecting 时标题写「正在恢复连接」，开关保持开启且可关闭，行内说明当前阶段和取消方式。
     关闭发送真正的 Stop，即使此刻内核已经临时停止，也会取消服务的恢复意图。failed 时开关关闭、标题写「恢复连接失败」，
@@ -680,9 +680,9 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   诊断信息和崩溃报告。更新、开源许可、诊断和崩溃报告由 `viewmodels/about.py` 的 `AboutViewModel`
   提供，设计见 [release.md](release.md)；内核版本和许可证来自 `SettingsViewModel`。
   - 「检查频率」只在开启自动检查更新时显示，关闭时整行隐藏。
-  - 「内核」只写版本号。内核报告的是 go.mod 里 replace 的版本，固定到提交时是 Go 伪版本（D38），如
-    `v1.19.33-0.20261103155416-c2de0f865c7e`；`models/format.version_number` 去掉时间戳、提交哈希和 `+` 后的
-    构建信息，写作 `v1.19.33`，侧栏的服务状态块相同。诊断信息的 `host.json` 保留完整版本。
+  - 「内核」只写版本号。内核报告 mihomo 源码里的发版名，后面以 `+` 接 go.mod 里 replace 的伪版本（D38），如
+    `openweir-v1.0.1+v1.19.34-0.20261122175947-8d0770267d54`；`models/format.version_number` 去掉 `+` 后的部分，
+    写作 `openweir-v1.0.1`，和路由器显示的一致，侧栏的服务状态块相同。诊断信息的 `host.json` 保留完整版本。
 - **登录时打开**（`desktop/login.py`，平台接口 `LoginItem`）：
   - Windows：为当前用户注册一个计划任务（`schtasks /Create /XML`）：登录触发器只针对该用户，以该用户身份、
     交互式令牌、不提权运行，普通优先级，没有运行时限，动作是 `<界面>.exe --background`（界面只进托盘）。
@@ -714,7 +714,10 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
 - **导入与更新**：先 `inspect_source`。订阅带规则时再用自己的原文 `validate`（它要能单独使用）；只有节点的订阅
   （包括分享链接）不单独校验。分流方式是"我的方案"且这份订阅加入节点池时，还要用加上它之后的拼装校验。
   `proxy_count` 取 `inspect_source` 的 `node_count`：不含信息节点和组网出站，与节点池的算法相同。读出来的
-  `SourceInspection` 缓存在内存里，界面启动后对还没读过的订阅补读一次（`inspect_all`），用于规则数的标注。
+  `SourceInspection` 缓存在内存里，界面启动后对还没读过的订阅补读一次（`inspect_all`），用于规则数的标注和读时
+  略去的内容（`SourceInspection.warnings`，D54）：订阅页的行在说明后面用 `warning` 色写"略去 N 个节点"，这份订阅的
+  规则正在使用时还写"略去 N 条规则"（`ProfileRow.leftOut`）。粘贴的节点链接有读不出的，整批不导入，信息里是内核
+  给的原因。
   是否带规则还和原文一起存在 `has_rules`，所以重启后、隧道断开时也知道哪些只有节点，"只有节点"的标注和挑选
   接替的订阅都用它。没有内核能读时存为未读，连接时再读（第 3 节）；未读的订阅不进拼装，是否带规则按未知处理。
   连接读完、隧道运行后，订阅页和分流页重新读取（概览看到隧道起停时，`RoutingViewModel.tunnel_running`）。
@@ -816,7 +819,7 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   - 隧道运行时每两分钟一次（`VpnGateExit` 的计时器）：列表超过一小时就重新获取；否则 `check_vpngate` 读
     `list_groups` 里这些服务器最近一次 URL 测试的延迟（`delay_ms`），失败（延迟 0）的记一小时并让出位置，挑出的服务器变了就重载；能用的
     不到一半、且上次获取已过十分钟时重新获取列表。
-- **其他页面**：订阅页的行在说明里写"规则使用中""不加入节点池"；概览页"出站"分组的"当前使用"跳到分流页；
+- **其他页面**：订阅页的行在说明里写"规则使用中"（按路由模板分流时是"路由模板使用中"，routing.md §8.9）、"不加入节点池"；概览页"出站"分组的"当前使用"跳到分流页；
   代理页用报告里的节点池标出每个节点的来源订阅，地区组收进可折叠的"地区"小节；连接页用
   `Connection.rule_entry_id` 显示规则条目名称，第二行是内核的原始规则。
 - **服务清单与地区名称**：`models/services.py`（41 个服务，九个类别）和 `models/regions.py`（与内核的地区表
