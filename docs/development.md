@@ -163,8 +163,10 @@ uv run python scripts/gen_i18n.py
 ```
 
 README 和使用指南里的截图（`docs/images/`）由下面的脚本生成：在 offscreen 平台渲染真实界面，宿主和数据与预览相同，
-窗口 1280 × 800、2 倍像素，浅色和深色各一张。标题栏和设置页随运行的平台变化，所以在 macOS 上生成。界面改动涉及截图里的
-页面时重新生成，逐张看过后与改动一起提交；只更新其中几张时把名称写在后面，如 `overview proxies`：
+窗口 1280 × 800、2 倍像素，浅色和深色各一张。账户页（`account`）在单独的窗口里登录回环端口上的假服务商，与
+`preview.py --provider` 相同，其余截图里没有账户。标题栏、侧栏上沿、字体和设置页随运行的平台变化，所以在 macOS 上
+生成。界面改动涉及截图里的页面时重新生成，逐张看过后与改动一起提交；只更新其中几张时把名称写在后面，如
+`overview proxies`：
 
 ```bash
 uv run python scripts/gen_screenshots.py
@@ -188,6 +190,7 @@ uv run python scripts/gen_screenshots.py
 | [分流设计](routing.md) | 规则模型、配置拼装与方案格式 |
 | [链式出口设计](exits.md) | WARP、VPN Gate 与 Tor 预留设计 |
 | [组网设计](mesh.md) | Tailscale、ZeroTier、EasyTier 的接入与生命周期 |
+| [服务商账户设计](accounts.md) | 登录服务商、订阅变成配置、账户页与只读的账单 |
 | [发布与更新](release.md) | 安装包、更新校验、诊断和许可证生成 |
 | [macOS 原生开发](../apple/README.md) | 管理库、系统扩展、签名、公证与 iCloud |
 | [视觉规范](../DESIGN.md) | 视觉 token、交互和文案规则 |

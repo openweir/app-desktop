@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import OpenWeir
 import "components"
 import "pages"
@@ -23,6 +24,8 @@ ApplicationWindow {
     required property AboutViewModel aboutViewModel
     required property BackupViewModel backupViewModel
     required property SystemExtensionViewModel systemExtensionViewModel
+    required property ProviderSignInViewModel providerSignInViewModel
+    required property AccountViewModel accountViewModel
 
     // Whether the window holds its pages: while it shows, and for a moment after it hides.
     // Hidden in the tray or the menu bar, it lets them go and gives back the memory they and
@@ -68,8 +71,9 @@ ApplicationWindow {
     minimumHeight: Theme.windowMinHeight
     visible: !desktopViewModel.startHidden
     title: Qt.application.name
-    // No system title bar: the sidebar and the pages run up to the top edge, under the title
-    // band (DESIGN.md "顶部区域"), which keeps clear of the traffic lights itself.
+    // No system title bar on macOS and Windows: the sidebar and the pages run up to the top
+    // edge, under the title band (DESIGN.md "顶部区域"), which keeps clear of the traffic lights
+    // itself. Linux keeps the system's title bar, the band below it.
     flags: desktopViewModel.titleBar.windowFlags
     topPadding: 0
     color: Theme.background
@@ -115,7 +119,8 @@ ApplicationWindow {
     Component.onCompleted: {
         desktopViewModel.titleBar.attach(window)
         // Qt keeps the frame a window with a title bar would have, so the window grew by the
-        // title bar it does not show; the design's size is the whole window.
+        // title bar it does not show; the design's size is the whole window, or on Linux what
+        // the system's frame holds.
         width = Theme.windowDefaultWidth
         height = Theme.windowDefaultHeight
     }
@@ -151,7 +156,8 @@ ApplicationWindow {
     }
 
     // Closing the window leaves the UI in the tray, the tunnel running, or quits OpenWeir,
-    // which disconnects first (D41) and shows the window again if that fails.
+    // which disconnects first (D41) and shows the window again if that fails. Without a tray,
+    // as on GNOME without the AppIndicator extension (D65), it always quits.
     onClosing: close => {
         close.accepted = false
         hide()
@@ -201,6 +207,39 @@ ApplicationWindow {
         overview: window.overviewViewModel
     }
 
+    ProviderSignInDialog {
+        id: providerSignInDialog
+
+        signIn: window.providerSignInViewModel
+        // 从链接导入: the subscriptions page opens its link form once the dialog has gone, for
+        // the link the user copies from the provider's user center.
+        onClosed: {
+            if (!importAfterClose)
+                return
+            importAfterClose = false
+            window.shellViewModel.setPage("profiles")
+            window.profilesViewModel.prefillImport("", "")
+        }
+    }
+
+    // Signing in to a provider: from the subscriptions page's 添加 menu, the account page or
+    // an openweir://provider link. The control it was asked from gets the focus back; a
+    // menu's item hands it to the menu's trigger.
+    Connections {
+        target: window.providerSignInViewModel
+
+        function onOpenRequested() {
+            if (!window.visible)
+                window.present()
+            const focused = window.activeFocusItem
+            const menu = (focused as T.MenuItem)?.menu as AppMenu
+            if (menu?.trigger)
+                providerSignInDialog.start(menu.trigger, menu.triggerFocusReason)
+            else
+                providerSignInDialog.start(focused, Focus.reasonAfter(focused))
+        }
+    }
+
     Connections {
         target: window.overviewViewModel
 
@@ -230,15 +269,29 @@ ApplicationWindow {
         }
     }
 
-    // The tunnel stopped under a page that needs it, which gives way to the overview: focus
-    // on the page moves to the overview's tab, with its ring if the keyboard had put it there.
+    // A page goes from the sidebar under the window and gives way to `next`. The tunnel
+    // stopped under a page that needs it, which gives way to the overview: focus on the page
+    // moves to the overview's tab, with its ring if the keyboard had put it there. The last
+    // provider account signed out under the account page, which gives way to the
+    // subscriptions page: focus on the page or its tab moves to 添加 there, which signs in
+    // again (DESIGN.md "侧栏导航"), once that page shows.
     Connections {
         target: window.shellViewModel
 
-        function onLeavingPage() {
+        function onLeavingPage(next: string) {
             const focused = window.activeFocusItem
-            if (focused && Focus.within(focused, pages.children[window.shellViewModel.pageIndex]))
-                sidebar.tab("overview")?.forceActiveFocus(Focus.reasonAfter(focused))
+            const leaving = pages.children[window.shellViewModel.pageIndex]
+            const reason = Focus.reasonAfter(focused)
+            if (next !== "profiles") {
+                if (focused && Focus.within(focused, leaving))
+                    sidebar.tab(next)?.forceActiveFocus(reason)
+                return
+            }
+            const add = (profilesLoader.item as ProfilesPage)?.addButton ?? null
+            if (!add || (accountLoader.item as AccountPage)?.handFocus(add))
+                return
+            if (focused && (Focus.within(focused, leaving) || focused === sidebar.tab("account")))
+                Qt.callLater(() => add.forceActiveFocus(reason))
         }
     }
 
@@ -323,6 +376,16 @@ ApplicationWindow {
             }
 
             PageLoader {
+                id: accountLoader
+
+                active: window.holdsPages
+
+                sourceComponent: AccountPage {
+                    account: window.accountViewModel
+                }
+            }
+
+            PageLoader {
                 active: window.holdsPages
 
                 sourceComponent: SettingsPage {
@@ -336,7 +399,8 @@ ApplicationWindow {
         }
     }
 
-    // Last, so that they are above the pages and Tab reaches them after the page.
+    // Last, so that they are above the pages and Tab reaches them after the page. Windows only:
+    // the system draws macOS's and Linux's.
     CaptionButtons {
         anchors.top: parent.top
         anchors.right: parent.right

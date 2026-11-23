@@ -5,11 +5,12 @@ import QtQuick.Layouts
 
 // dialog (DESIGN.md "Components → 对话框"): a modal box on the scrim with a one-line title,
 // a body and a right-aligned button row in the platform's order (buttons are declared
-// cancel first, as on macOS; Windows shows them mirrored).
+// cancel first, as on macOS; Windows shows them mirrored). `leadingButtons`, such as a
+// step's 上一步, sit apart at the row's left end on either platform.
 //
 // Esc rejects. Enter runs the focused button, or `defaultButton` when focus is elsewhere.
 // Focus starts on `initialFocus`, stays inside while the dialog shows and goes back to
-// `returnFocusTo` once it closes.
+// `returnFocusTo` once it closes, or once it is on again when what it asked for keeps it off.
 Dialog {
     id: dialog
 
@@ -20,7 +21,9 @@ Dialog {
     property int returnFocusReason: Qt.OtherFocusReason
     default property alias content: body.data
     property alias buttons: buttonRow.data
+    property alias leadingButtons: leadingRow.data
     property bool holdsFocus: false  // from opening until it starts to close
+    property Item pendingReturn  // returnFocusTo, off (busy) when the dialog closed
 
     // Opens the dialog; `from` gets focus back afterwards, with its focus ring if it had one.
     function show(from: Item) {
@@ -56,6 +59,7 @@ Dialog {
 
     onAboutToShow: {
         holdsFocus = true
+        pendingReturn = null
         if (initialFocus)
             initialFocus.forceActiveFocus()
     }
@@ -81,6 +85,24 @@ Dialog {
             return
         returnFocusTo.focus = false
         returnFocusTo.forceActiveFocus(returnFocusReason)
+        pendingReturn = returnFocusTo.enabled ? null : returnFocusTo
+    }
+    // A control that is off takes no focus: Qt gives it the focus once it is on again, but
+    // without the reason that shows a focus ring, so focus is set again then.
+    readonly property Connections pendingKeeper: Connections {
+        target: dialog.pendingReturn
+        enabled: target !== null
+
+        function onEnabledChanged() {
+            const item = dialog.pendingReturn
+            if (!item?.enabled)
+                return
+            dialog.pendingReturn = null
+            if (!item.activeFocus)
+                return
+            item.focus = false
+            item.forceActiveFocus(dialog.returnFocusReason)
+        }
     }
 
     contentItem: ColumnLayout {
@@ -108,12 +130,26 @@ Dialog {
         }
 
         RowLayout {
-            id: buttonRow
-
-            Layout.alignment: Qt.AlignRight
+            Layout.fillWidth: true
             Layout.topMargin: Theme.space5
-            layoutDirection: Qt.platform.os === "windows" ? Qt.RightToLeft : Qt.LeftToRight
             spacing: Theme.space2
+
+            RowLayout {
+                id: leadingRow
+
+                spacing: Theme.space2
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                id: buttonRow
+
+                layoutDirection: Qt.platform.os === "windows" ? Qt.RightToLeft : Qt.LeftToRight
+                spacing: Theme.space2
+            }
         }
     }
 

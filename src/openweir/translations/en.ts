@@ -48,8 +48,32 @@
         <translation>The installer wasn’t signed by the OpenWeir developers</translation>
     </message>
     <message>
+        <source>发布没有附带校验和的签名</source>
+        <translation>The release has no signature for its checksums</translation>
+    </message>
+    <message>
         <source>安装包未签名，Windows 会提示“未知发布者”。安装器会请求管理员权限，打开后 OpenWeir 会退出。</source>
         <translation>The installer isn’t signed, so Windows will show an unknown publisher warning. The installer requests administrator permission. OpenWeir exits once the installer opens.</translation>
+    </message>
+    <message>
+        <source>安装包没有通过校验，更新没有安装</source>
+        <translation>The package didn’t pass verification, so the update wasn’t installed</translation>
+    </message>
+    <message>
+        <source>系统的包管理器没能装上更新，详见系统日志</source>
+        <translation>The system’s package manager couldn’t install the update. See the system log for details.</translation>
+    </message>
+    <message>
+        <source>已取消授权，更新没有安装</source>
+        <translation>Authorization was cancelled, so the update wasn’t installed</translation>
+    </message>
+    <message>
+        <source>没有取得管理员授权，更新没有安装</source>
+        <translation>Administrator authorization wasn’t granted, so the update wasn’t installed</translation>
+    </message>
+    <message>
+        <source>更新没有安装（退出码 {code}）</source>
+        <translation>The update wasn’t installed (exit code {code})</translation>
     </message>
     <message>
         <source>Python 依赖</source>
@@ -84,6 +108,10 @@
         <translation>Version {version} is available · No installer for this computer</translation>
     </message>
     <message>
+        <source>有新版本 {version} · 请从发布页下载安装包</source>
+        <translation>Version {version} is available · Download the package from the release page</translation>
+    </message>
+    <message>
         <source>正在下载 {percent}%</source>
         <translation>Downloading {percent}%</translation>
     </message>
@@ -94,6 +122,10 @@
     <message>
         <source>{version} 已下载并通过校验</source>
         <translation>{version} downloaded and verified</translation>
+    </message>
+    <message>
+        <source>已更新到 {version}</source>
+        <translation>Updated to {version}</translation>
     </message>
     <message>
         <source>正在检查…</source>
@@ -112,12 +144,20 @@
         <translation>Open installer…</translation>
     </message>
     <message>
+        <source>打开下载页</source>
+        <translation>Open download page</translation>
+    </message>
+    <message>
         <source>检查更新</source>
         <translation>Check for updates</translation>
     </message>
     <message>
         <source>打开 OpenWeir {version} 的安装包？</source>
         <translation>Open the OpenWeir {version} installer?</translation>
+    </message>
+    <message>
+        <source>OpenWeir 会先退出，系统随后请求管理员授权来安装更新；安装结束后 OpenWeir 会重新打开。</source>
+        <translation>OpenWeir exits first, then the system asks for administrator authorization to install the update. OpenWeir opens again when the installation ends.</translation>
     </message>
     <message>
         <source>安装器会请求管理员权限，打开后 OpenWeir 会退出。</source>
@@ -173,6 +213,362 @@
             <numerusform>%n third-party component</numerusform>
             <numerusform>%n third-party components</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>AccountPage</name>
+    <message>
+        <source>账户</source>
+        <translation>Account</translation>
+    </message>
+    <message>
+        <source>服务商</source>
+        <translation>Provider</translation>
+    </message>
+    <message>
+        <source>账户的更多操作</source>
+        <translation>More account actions</translation>
+    </message>
+    <message>
+        <source>当前订阅</source>
+        <translation>Current subscription</translation>
+    </message>
+    <message>
+        <source>正在读取…</source>
+        <translation>Loading…</translation>
+    </message>
+    <message>
+        <source>重新登录…</source>
+        <translation>Sign in again…</translation>
+    </message>
+    <message>
+        <source>这个账户还没有订阅</source>
+        <translation>This account has no subscriptions yet</translation>
+    </message>
+    <message>
+        <source>选购套餐</source>
+        <translation>Browse plans</translation>
+    </message>
+    <message>
+        <source>本期流量</source>
+        <translation>Traffic this period</translation>
+    </message>
+    <message>
+        <source>%1：%2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>下次重置</source>
+        <translation>Next reset</translation>
+    </message>
+    <message>
+        <source>到期</source>
+        <translation>Expires</translation>
+    </message>
+    <message>
+        <source>设备</source>
+        <translation>Devices</translation>
+    </message>
+    <message>
+        <source>自动续费</source>
+        <translation>Auto-renew</translation>
+    </message>
+    <message>
+        <source>续费</source>
+        <translation>Renew</translation>
+    </message>
+    <message>
+        <source>更换套餐</source>
+        <translation>Change plan</translation>
+    </message>
+    <message>
+        <source>此账户的订阅（%1）</source>
+        <translation>Subscriptions of this account (%1)</translation>
+    </message>
+    <message>
+        <source> · %1</source>
+        <translation> · %1</translation>
+    </message>
+    <message>
+        <source>使用中</source>
+        <translation>In use</translation>
+    </message>
+    <message>
+        <source>使用</source>
+        <translation>Use</translation>
+    </message>
+    <message>
+        <source>使用 %1</source>
+        <translation>Use %1</translation>
+    </message>
+    <message>
+        <source>续费 %1</source>
+        <translation>Renew %1</translation>
+    </message>
+    <message>
+        <source>钱包</source>
+        <translation>Wallet</translation>
+    </message>
+    <message>
+        <source>余额</source>
+        <translation>Balance</translation>
+    </message>
+    <message>
+        <source>积分</source>
+        <translation>Points</translation>
+    </message>
+    <message>
+        <source>等级</source>
+        <translation>Level</translation>
+    </message>
+    <message>
+        <source>充值</source>
+        <translation>Top up</translation>
+    </message>
+    <message>
+        <source>明细</source>
+        <translation>History</translation>
+    </message>
+    <message>
+        <source>钱包明细</source>
+        <translation>Wallet history</translation>
+    </message>
+    <message>
+        <source>套餐</source>
+        <translation>Plans</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source> · </source>
+        <translation> · </translation>
+    </message>
+    <message>
+        <source>已售罄</source>
+        <translation>Sold out</translation>
+    </message>
+    <message>
+        <source>选购</source>
+        <translation>Buy</translation>
+    </message>
+    <message>
+        <source>选购 %1</source>
+        <translation>Buy %1</translation>
+    </message>
+    <message>
+        <source>订单</source>
+        <translation>Orders</translation>
+    </message>
+    <message>
+        <source>去支付</source>
+        <translation>Pay</translation>
+    </message>
+    <message>
+        <source>去支付 %1</source>
+        <translation>Pay for %1</translation>
+    </message>
+    <message>
+        <source>账户与安全</source>
+        <translation>Account and security</translation>
+    </message>
+    <message>
+        <source>密码与两步验证</source>
+        <translation>Password and two-factor</translation>
+    </message>
+    <message>
+        <source>登录设备</source>
+        <translation>Signed-in devices</translation>
+    </message>
+    <message>
+        <source>退出登录</source>
+        <translation>Sign out</translation>
+    </message>
+    <message>
+        <source>这个账户的订阅会从本机移除</source>
+        <translation>This account’s subscriptions are removed from this computer</translation>
+    </message>
+    <message>
+        <source>刷新</source>
+        <translation>Refresh</translation>
+    </message>
+    <message>
+        <source>在用户中心打开</source>
+        <translation>Open in the user center</translation>
+    </message>
+</context>
+<context>
+    <name>AccountViewModel</name>
+    <message>
+        <source>正在同步…</source>
+        <translation>Syncing…</translation>
+    </message>
+    <message>
+        <source>需要重新登录 · {site}</source>
+        <translation>Sign-in required · {site}</translation>
+    </message>
+    <message>
+        <source>账户已停用 · {site}</source>
+        <translation>Account disabled · {site}</translation>
+    </message>
+    <message>
+        <source>上次同步 {ago}</source>
+        <translation>Last synced {ago}</translation>
+    </message>
+    <message>
+        <source>未能同步 · {site}</source>
+        <translation>Couldn’t sync · {site}</translation>
+    </message>
+    <message>
+        <source>{account} · {site}</source>
+        <translation>{account} · {site}</translation>
+    </message>
+    <message>
+        <source>长期有效</source>
+        <translation>Never expires</translation>
+    </message>
+    <message>
+        <source>不重置</source>
+        <translation>No reset</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 台在线 · 不限台数</source>
+        <translation>
+            <numerusform>%n online · no device limit</numerusform>
+            <numerusform>%n online · no device limit</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>{online} / {limit} 台在线</source>
+        <translation>{online} / {limit} online</translation>
+    </message>
+    <message>
+        <source>退出「{name}」？</source>
+        <translation>Sign out of “{name}”?</translation>
+    </message>
+    <message>
+        <source>{date} 到期</source>
+        <translation>Expires {date}</translation>
+    </message>
+    <message>
+        <source>重新登录后显示</source>
+        <translation>Shown after signing in again</translation>
+    </message>
+    <message>
+        <source>正在读取…</source>
+        <translation>Loading…</translation>
+    </message>
+    <message>
+        <source>{level} · 优惠 {percent}%</source>
+        <translation>{level} · {percent}% off</translation>
+    </message>
+    <message>
+        <source>/ 月</source>
+        <translation>/ month</translation>
+    </message>
+    <message>
+        <source>/ 季</source>
+        <translation>/ quarter</translation>
+    </message>
+    <message>
+        <source>/ 半年</source>
+        <translation>/ 6 months</translation>
+    </message>
+    <message>
+        <source>/ 年</source>
+        <translation>/ year</translation>
+    </message>
+    <message>
+        <source>流量包</source>
+        <translation>Traffic pack</translation>
+    </message>
+    <message>
+        <source>不限流量</source>
+        <translation>Unlimited traffic</translation>
+    </message>
+    <message>
+        <source>每月 {size}</source>
+        <translation>{size} a month</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 台设备</source>
+        <translation>
+            <numerusform>%n device</numerusform>
+            <numerusform>%n devices</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>不限设备</source>
+        <translation>Unlimited devices</translation>
+    </message>
+    <message>
+        <source>新购</source>
+        <translation>New purchase</translation>
+    </message>
+    <message>
+        <source>续费</source>
+        <translation>Renew</translation>
+    </message>
+    <message>
+        <source>更换套餐</source>
+        <translation>Change plan</translation>
+    </message>
+    <message>
+        <source>充值</source>
+        <translation>Top up</translation>
+    </message>
+    <message>
+        <source>月付</source>
+        <translation>Monthly</translation>
+    </message>
+    <message>
+        <source>季付</source>
+        <translation>Quarterly</translation>
+    </message>
+    <message>
+        <source>半年付</source>
+        <translation>Every 6 months</translation>
+    </message>
+    <message>
+        <source>年付</source>
+        <translation>Yearly</translation>
+    </message>
+    <message>
+        <source>一次性</source>
+        <translation>One-time</translation>
+    </message>
+    <message>
+        <source>已超时</source>
+        <translation>Timed out</translation>
+    </message>
+    <message>
+        <source>待支付</source>
+        <translation>Awaiting payment</translation>
+    </message>
+    <message>
+        <source>已完成</source>
+        <translation>Completed</translation>
+    </message>
+    <message>
+        <source>已取消</source>
+        <translation>Cancelled</translation>
+    </message>
+    <message>
+        <source>已退款</source>
+        <translation>Refunded</translation>
+    </message>
+    <message>
+        <source>{used} · 不限流量</source>
+        <translation>{used} · unlimited</translation>
+    </message>
+    <message>
+        <source>暂无在售的套餐</source>
+        <translation>No plans on sale</translation>
+    </message>
+    <message>
+        <source>没有订单</source>
+        <translation>No orders</translation>
     </message>
 </context>
 <context>
@@ -827,6 +1223,13 @@
     </message>
 </context>
 <context>
+    <name>ExternalButton</name>
+    <message>
+        <source>%1（在浏览器中打开）</source>
+        <translation>%1 (opens in browser)</translation>
+    </message>
+</context>
+<context>
     <name>Feedback</name>
     <message>
         <source>该功能尚未实现</source>
@@ -877,6 +1280,10 @@
         <translation>Couldn’t take over the tunnel</translation>
     </message>
     <message>
+        <source>没有取得管理员授权</source>
+        <translation>Administrator authorization wasn’t granted</translation>
+    </message>
+    <message>
         <source>配置无效</source>
         <translation>Invalid configuration</translation>
     </message>
@@ -907,6 +1314,10 @@
     <message>
         <source>已连接，但无法更改系统代理</source>
         <translation>Connected, but couldn’t change the system proxy</translation>
+    </message>
+    <message>
+        <source>这个桌面不支持系统代理，仅 GNOME 和 KDE 可用</source>
+        <translation>This desktop doesn’t support the system proxy; only GNOME and KDE do</translation>
     </message>
     <message>
         <source>无法更新代理集合或规则集合</source>
@@ -983,6 +1394,110 @@
     <message>
         <source>无法读写本地数据</source>
         <translation>Can’t read or save local data</translation>
+    </message>
+    <message>
+        <source>无法读写系统的凭据库</source>
+        <translation>Can’t use the system’s credential store</translation>
+    </message>
+    <message>
+        <source>服务商的订阅随账户管理，不能改名、改链接或单独删除</source>
+        <translation>A provider’s subscription follows its account: it can’t be renamed, given a link or deleted on its own</translation>
+    </message>
+    <message>
+        <source>请输入服务商的 https 地址</source>
+        <translation>Enter the provider’s https address</translation>
+    </message>
+    <message>
+        <source>这个地址不是 OpenWeir 服务商</source>
+        <translation>This address isn’t an OpenWeir provider</translation>
+    </message>
+    <message>
+        <source>无法连接服务商</source>
+        <translation>Couldn’t connect to the provider</translation>
+    </message>
+    <message>
+        <source>请求过于频繁，请稍后再试</source>
+        <translation>Too many requests; try again later</translation>
+    </message>
+    <message>
+        <source>服务商的回答无法识别</source>
+        <translation>Couldn’t understand the provider’s answer</translation>
+    </message>
+    <message>
+        <source>账号或密码错误</source>
+        <translation>Wrong account or password</translation>
+    </message>
+    <message>
+        <source>请先在用户中心验证邮箱</source>
+        <translation>Verify your email in the user center first</translation>
+    </message>
+    <message>
+        <source>验证码错误或已过期</source>
+        <translation>The code is wrong or has expired</translation>
+    </message>
+    <message>
+        <source>两步验证码错误</source>
+        <translation>The two-factor code is wrong</translation>
+    </message>
+    <message>
+        <source>两步验证已超时，请重新登录</source>
+        <translation>Two-factor verification timed out; sign in again</translation>
+    </message>
+    <message>
+        <source>服务商要求在网页上完成人机验证，请在用户中心复制订阅链接，用「从链接导入」添加</source>
+        <translation>The provider asks for a captcha on the web. Copy the subscription link in the user center and add it with “Import from URL”</translation>
+    </message>
+    <message>
+        <source>这个服务商只能在网页上登录，请在用户中心复制订阅链接，用「从链接导入」添加</source>
+        <translation>This provider takes sign-ins on the web only. Copy the subscription link in the user center and add it with “Import from URL”</translation>
+    </message>
+    <message>
+        <source>账户已停用</source>
+        <translation>The account is disabled</translation>
+    </message>
+    <message>
+        <source>这个服务商已登录另一个账户</source>
+        <translation>Another account is signed in to this provider</translation>
+    </message>
+    <message>
+        <source>需要重新登录服务商</source>
+        <translation>Sign in to the provider again</translation>
+    </message>
+    <message>
+        <source>订阅已到期</source>
+        <translation>The subscription has expired</translation>
+    </message>
+    <message>
+        <source>订阅暂不可用</source>
+        <translation>The subscription can’t be used right now</translation>
+    </message>
+    <message>
+        <source>订阅已被服务商停用</source>
+        <translation>The provider disabled the subscription</translation>
+    </message>
+    <message>
+        <source>订阅已不在账户中</source>
+        <translation>The subscription is no longer in the account</translation>
+    </message>
+    <message>
+        <source>服务商没有提供订阅链接</source>
+        <translation>The provider doesn’t offer a subscription link</translation>
+    </message>
+    <message>
+        <source>服务商暂不向应用提供配置</source>
+        <translation>The provider doesn’t serve the config to apps right now</translation>
+    </message>
+    <message>
+        <source>这个服务商已退出登录</source>
+        <translation>This provider was signed out</translation>
+    </message>
+    <message>
+        <source>只有在这台电脑上本地登录、正在使用的用户才能使用隧道</source>
+        <translation>Only a user signed in and active at this computer can use the tunnel</translation>
+    </message>
+    <message>
+        <source>已连接，但这个桌面不支持系统代理，仅 GNOME 和 KDE 可用</source>
+        <translation>Connected, but this desktop doesn’t support the system proxy; only GNOME and KDE do</translation>
     </message>
     <message>
         <source>操作失败：{detail}</source>
@@ -1947,6 +2462,18 @@ prepend-rules:
         <translation>In use</translation>
     </message>
     <message>
+        <source> · </source>
+        <translation> · </translation>
+    </message>
+    <message>
+        <source>续费</source>
+        <translation>Renew</translation>
+    </message>
+    <message>
+        <source>改用「%1」</source>
+        <translation>Use “%1” instead</translation>
+    </message>
+    <message>
         <source>改用我的方案</source>
         <translation>Use my plan instead</translation>
     </message>
@@ -2008,6 +2535,10 @@ prepend-rules:
     <message>
         <source>尚未导入订阅</source>
         <translation>No subscriptions yet</translation>
+    </message>
+    <message>
+        <source>登录服务商</source>
+        <translation>Sign in to a provider</translation>
     </message>
     <message>
         <source>接管其他用户的隧道？</source>
@@ -2684,10 +3215,6 @@ prepend-rules:
         <translation>Subscriptions</translation>
     </message>
     <message>
-        <source>导入文件</source>
-        <translation>Import file</translation>
-    </message>
-    <message>
         <source>从链接导入</source>
         <translation>Import from URL</translation>
     </message>
@@ -2728,6 +3255,10 @@ prepend-rules:
         <translation>Usage</translation>
     </message>
     <message>
+        <source>添加</source>
+        <translation>Add</translation>
+    </message>
+    <message>
         <source>到期</source>
         <translation>Expires</translation>
     </message>
@@ -2736,16 +3267,16 @@ prepend-rules:
         <translation>Updated</translation>
     </message>
     <message>
+        <source> · </source>
+        <translation> · </translation>
+    </message>
+    <message>
         <source>%1 的更多操作</source>
         <translation>More actions for %1</translation>
     </message>
     <message>
         <source>覆写</source>
         <translation>Overrides</translation>
-    </message>
-    <message>
-        <source>导入节点</source>
-        <translation>Import nodes</translation>
     </message>
     <message>
         <source>全局覆写</source>
@@ -2764,12 +3295,24 @@ prepend-rules:
         <translation>%1. Usage %2, expires %3, updated %4</translation>
     </message>
     <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
         <source> · %1</source>
         <translation> · %1</translation>
+    </message>
+    <message>
+        <source>从链接导入…</source>
+        <translation>Import from URL…</translation>
+    </message>
+    <message>
+        <source>导入文件…</source>
+        <translation>Import file…</translation>
+    </message>
+    <message>
+        <source>导入节点…</source>
+        <translation>Import nodes…</translation>
+    </message>
+    <message>
+        <source>登录服务商…</source>
+        <translation>Sign in to a provider…</translation>
     </message>
     <message>
         <source>编辑信息…</source>
@@ -2796,8 +3339,24 @@ prepend-rules:
         <translation>Add to node pool</translation>
     </message>
     <message>
+        <source>在网页上续费</source>
+        <translation>Renew on the web</translation>
+    </message>
+    <message>
+        <source>重新登录…</source>
+        <translation>Sign in again…</translation>
+    </message>
+    <message>
         <source>删除</source>
         <translation>Delete</translation>
+    </message>
+    <message>
+        <source>退出「%1」</source>
+        <translation>Sign out of “%1”</translation>
+    </message>
+    <message>
+        <source>退出登录</source>
+        <translation>Sign out</translation>
     </message>
     <message>
         <source>导入订阅文件</source>
@@ -2910,6 +3469,49 @@ prepend-rules:
         </translation>
     </message>
     <message>
+        <source>「{name}」</source>
+        <translation>“{name}”</translation>
+    </message>
+    <message>
+        <source>、</source>
+        <translation>, </translation>
+    </message>
+    <message numerus="yes">
+        <source>{names}等 %n 份订阅</source>
+        <translation>
+            <numerusform>%n subscription including {names}</numerusform>
+            <numerusform>%n subscriptions including {names}</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>这个账户在本机没有订阅。</source>
+        <translation>This account has no subscriptions on this computer.</translation>
+    </message>
+    <message>
+        <source>{listed}和它们的覆写会从本机删除。</source>
+        <translation>{listed} and their overrides will be deleted from this computer.</translation>
+    </message>
+    <message>
+        <source>{listed}会从本机删除。</source>
+        <translation>{listed} will be deleted from this computer.</translation>
+    </message>
+    <message>
+        <source>{removed}之后改用「{successor}」的规则，服务商那边的订阅不受影响。</source>
+        <translation>{removed} The rules of “{successor}” take over. The subscriptions stay with the provider.</translation>
+    </message>
+    <message>
+        <source>{removed}之后改用我的方案，服务商那边的订阅不受影响。</source>
+        <translation>{removed} My plan takes over. The subscriptions stay with the provider.</translation>
+    </message>
+    <message>
+        <source>{removed}服务商那边的订阅不受影响。</source>
+        <translation>{removed} The subscriptions stay with the provider.</translation>
+    </message>
+    <message>
+        <source>服务商</source>
+        <translation>Provider</translation>
+    </message>
+    <message>
         <source>路由模板使用中</source>
         <translation>Routing template in use</translation>
     </message>
@@ -2938,6 +3540,10 @@ prepend-rules:
     <message>
         <source>删除「{name}」？</source>
         <translation>Delete “{name}”?</translation>
+    </message>
+    <message>
+        <source>退出「{name}」？</source>
+        <translation>Sign out of “{name}”?</translation>
     </message>
     <message>
         <source>两种分流方式都生效 · 已设置</source>
@@ -2982,6 +3588,270 @@ prepend-rules:
     <message>
         <source>{date} 到期</source>
         <translation>Expires {date}</translation>
+    </message>
+</context>
+<context>
+    <name>ProviderSignInDialog</name>
+    <message>
+        <source>服务商地址</source>
+        <translation>Provider address</translation>
+    </message>
+    <message>
+        <source>登录方式</source>
+        <translation>Sign-in method</translation>
+    </message>
+    <message>
+        <source>密码</source>
+        <translation>Password</translation>
+    </message>
+    <message>
+        <source>邮箱</source>
+        <translation>Email</translation>
+    </message>
+    <message>
+        <source>验证码</source>
+        <translation>Code</translation>
+    </message>
+    <message>
+        <source>订阅</source>
+        <translation>Subscriptions</translation>
+    </message>
+    <message>
+        <source>续费</source>
+        <translation>Renew</translation>
+    </message>
+    <message>
+        <source>续费 %1</source>
+        <translation>Renew %1</translation>
+    </message>
+    <message>
+        <source>上一步</source>
+        <translation>Back</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>稍后</source>
+        <translation>Later</translation>
+    </message>
+    <message>
+        <source>选购套餐</source>
+        <translation>Browse plans</translation>
+    </message>
+    <message>
+        <source>正在检查…</source>
+        <translation>Checking…</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>正在登录…</source>
+        <translation>Signing in…</translation>
+    </message>
+    <message>
+        <source>登录</source>
+        <translation>Sign in</translation>
+    </message>
+    <message>
+        <source>从链接导入</source>
+        <translation>Import from URL</translation>
+    </message>
+    <message>
+        <source>正在验证…</source>
+        <translation>Verifying…</translation>
+    </message>
+    <message>
+        <source>验证</source>
+        <translation>Verify</translation>
+    </message>
+    <message>
+        <source>正在替换…</source>
+        <translation>Replacing…</translation>
+    </message>
+    <message>
+        <source>替换</source>
+        <translation>Replace</translation>
+    </message>
+    <message>
+        <source>正在应用…</source>
+        <translation>Applying…</translation>
+    </message>
+    <message>
+        <source>使用</source>
+        <translation>Use</translation>
+    </message>
+    <message>
+        <source>完成</source>
+        <translation>Done</translation>
+    </message>
+</context>
+<context>
+    <name>ProviderSignInViewModel</name>
+    <message>
+        <source>登录「{site}」</source>
+        <translation>Sign in to “{site}”</translation>
+    </message>
+    <message>
+        <source>两步验证</source>
+        <translation>Two-factor authentication</translation>
+    </message>
+    <message>
+        <source>替换「{account}」？</source>
+        <translation>Replace “{account}”?</translation>
+    </message>
+    <message>
+        <source>选择要使用的订阅</source>
+        <translation>Choose a subscription to use</translation>
+    </message>
+    <message>
+        <source>这个账户还没有订阅</source>
+        <translation>This account has no subscriptions yet</translation>
+    </message>
+    <message>
+        <source>登录服务商</source>
+        <translation>Sign in to a provider</translation>
+    </message>
+    <message>
+        <source>输入身份验证器中的验证码。</source>
+        <translation>Enter the code from your authenticator app.</translation>
+    </message>
+    <message>
+        <source>在服务商的网页上选购套餐后，订阅会出现在订阅页。</source>
+        <translation>Once you buy a plan on the provider’s website, its subscription shows on the Subscriptions page.</translation>
+    </message>
+    <message numerus="yes">
+        <source>将移除它的 %n 份订阅，改用「{successor}」的规则。</source>
+        <translation>
+            <numerusform>Its %n subscription will be removed. The rules of “{successor}” take over.</numerusform>
+            <numerusform>Its %n subscriptions will be removed. The rules of “{successor}” take over.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>将移除它的 %n 份订阅，改用我的方案。</source>
+        <translation>
+            <numerusform>Its %n subscription will be removed. My plan takes over.</numerusform>
+            <numerusform>Its %n subscriptions will be removed. My plan takes over.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>将移除它的 %n 份订阅。</source>
+        <translation>
+            <numerusform>Its %n subscription will be removed.</numerusform>
+            <numerusform>Its %n subscriptions will be removed.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>密码</source>
+        <translation>Password</translation>
+    </message>
+    <message>
+        <source>邮箱验证码</source>
+        <translation>Email code</translation>
+    </message>
+    <message>
+        <source>邮箱或用户名</source>
+        <translation>Email or username</translation>
+    </message>
+    <message>
+        <source>邮箱</source>
+        <translation>Email</translation>
+    </message>
+    <message>
+        <source>正在发送…</source>
+        <translation>Sending…</translation>
+    </message>
+    <message>
+        <source>重新发送（{seconds}）</source>
+        <translation>Resend ({seconds})</translation>
+    </message>
+    <message>
+        <source>重新发送</source>
+        <translation>Resend</translation>
+    </message>
+    <message>
+        <source>发送验证码</source>
+        <translation>Send code</translation>
+    </message>
+    <message>
+        <source>已用 {usage}</source>
+        <translation>{usage} used</translation>
+    </message>
+    <message>
+        <source>{date} 到期</source>
+        <translation>Expires {date}</translation>
+    </message>
+</context>
+<context>
+    <name>ProviderText</name>
+    <message numerus="yes">
+        <source>%n 天后到期</source>
+        <translation>
+            <numerusform>Expires in %n day</numerusform>
+            <numerusform>Expires in %n days</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 小时后到期</source>
+        <translation>
+            <numerusform>Expires in %n hour</numerusform>
+            <numerusform>Expires in %n hours</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>流量已用 {percent}%</source>
+        <translation>{percent}% of traffic used</translation>
+    </message>
+    <message>
+        <source>流量已用完</source>
+        <translation>Traffic used up</translation>
+    </message>
+    <message>
+        <source>未开始</source>
+        <translation>Not started</translation>
+    </message>
+    <message>
+        <source>已不在账户中</source>
+        <translation>No longer in the account</translation>
+    </message>
+    <message>
+        <source>没有订阅链接</source>
+        <translation>No subscription link</translation>
+    </message>
+    <message>
+        <source>需要重新登录</source>
+        <translation>Sign-in required</translation>
+    </message>
+    <message>
+        <source>账户已停用</source>
+        <translation>Account disabled</translation>
+    </message>
+    <message>
+        <source>有效</source>
+        <translation>Active</translation>
+    </message>
+    <message>
+        <source>试用 · {status}</source>
+        <translation>Trial · {status}</translation>
+    </message>
+    <message>
+        <source>试用</source>
+        <translation>Trial</translation>
+    </message>
+    <message>
+        <source>已到期</source>
+        <translation>Expired</translation>
+    </message>
+    <message>
+        <source>已停用</source>
+        <translation>Disabled</translation>
+    </message>
+    <message>
+        <source>暂不可用</source>
+        <translation>Unavailable</translation>
     </message>
 </context>
 <context>
@@ -3957,10 +4827,6 @@ prepend-rules:
         <translation>Open at login</translation>
     </message>
     <message>
-        <source>先断开连接，再退出</source>
-        <translation>Disconnects, then quits</translation>
-    </message>
-    <message>
         <source>系统扩展</source>
         <translation>System extension</translation>
     </message>
@@ -4071,10 +4937,6 @@ Your subscriptions, settings, and credentials are kept; connecting again will re
     <message>
         <source>关闭窗口时</source>
         <translation>When closing the window</translation>
-    </message>
-    <message>
-        <source>隧道继续运行</source>
-        <translation>The tunnel keeps running</translation>
     </message>
     <message>
         <source>关于</source>
@@ -4188,12 +5050,32 @@ Your subscriptions, settings, and credentials are kept; connecting again will re
         <translation>TCP handshake</translation>
     </message>
     <message>
+        <source>没有托盘；GNOME 装上 AppIndicator 扩展后可用</source>
+        <translation>No tray; on GNOME, the AppIndicator extension adds one</translation>
+    </message>
+    <message>
+        <source>没有托盘：先断开连接，再退出</source>
+        <translation>No tray: disconnects, then quits</translation>
+    </message>
+    <message>
+        <source>先断开连接，再退出</source>
+        <translation>Disconnects, then quits</translation>
+    </message>
+    <message>
+        <source>隧道继续运行</source>
+        <translation>The tunnel keeps running</translation>
+    </message>
+    <message>
         <source>仅安装版可用</source>
         <translation>Only in the installed app</translation>
     </message>
     <message>
         <source>需要在系统设置的登录项中允许</source>
         <translation>Allow it under Login Items in System Settings</translation>
+    </message>
+    <message>
+        <source>仅 GNOME 和 KDE 支持系统代理</source>
+        <translation>Only GNOME and KDE support the system proxy</translation>
     </message>
     <message>
         <source>包含所有网络时不可用</source>
@@ -4229,6 +5111,10 @@ Your subscriptions, settings, and credentials are kept; connecting again will re
     <message>
         <source>日志</source>
         <translation>Logs</translation>
+    </message>
+    <message>
+        <source>账户</source>
+        <translation>Account</translation>
     </message>
     <message>
         <source>设置</source>
