@@ -21,6 +21,7 @@ from PySide6.QtGui import (
     QInputMethodEvent,
     QKeySequence,
     QPainter,
+    QRawFont,
     QTextLayout,
 )
 from PySide6.QtQml import QQmlComponent, QQmlEngine
@@ -29,7 +30,14 @@ from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 
 from openweir.app import MAIN_QML
-from openweir.fonts import BUNDLED, DIRECTORY, register_fonts
+from openweir.fonts import (
+    BUNDLED,
+    DIRECTORY,
+    EMOJI_BUNDLED,
+    bundled_family,
+    paints_in_colour,
+    register_fonts,
+)
 from openweir.viewmodels.text_editing import TextEditing
 from tests.support.unicode import CLUSTERS, TEXT
 from tests.support.window import find
@@ -118,6 +126,22 @@ def test_text_presentation_is_not_forced_to_emoji() -> None:
     assert all(0 not in run.glyphIndexes() for run in runs)
 
 
+def test_emoji_come_from_a_colour_font_qt_paints() -> None:
+    """The bundled font where Qt paints it, rather than a system font of the same name
+    (Linux's Noto Color Emoji); where it cannot, the bundled font is gone again and a system
+    colour font Qt paints takes its place."""
+    (family,) = QFontDatabase.applicationEmojiFontFamilies()
+    assert paints_in_colour(family)
+    app = QGuiApplication.instance()
+    assert app is not None
+    if app.property(EMOJI_BUNDLED):
+        assert family == bundled_family("Noto Color Emoji")
+        ours = QRawFont(str(DIRECTORY / "noto-color-emoji/NotoColorEmoji-Regular.ttf"), 12)
+        assert QRawFont.fromFont(QFont(family)).fontTable("head") == ours.fontTable("head")
+    else:
+        assert sys.platform.startswith("linux")
+
+
 @pytest.mark.parametrize("text", ["🌈", "🇯🇵", "👩🏽‍💻", "✈️", "1️⃣"])
 def test_emoji_renders_in_color(text: str) -> None:
     image = QImage(100, 100, QImage.Format.Format_ARGB32_Premultiplied)
@@ -136,7 +160,15 @@ def test_emoji_renders_in_color(text: str) -> None:
         for x in range(100)
         for color in (image.pixelColor(x, y),)
     }
-    assert sum(a > 0 and max(r, g, b) - min(r, g, b) > 40 for r, g, b, a in colors) > 20
+    # What drew it, for a runner whose images differ from the machines this was written on.
+    drawn = sorted({run.rawFont().familyName() for run in shaped(text).glyphRuns()})
+    emoji = [
+        (family, paints_in_colour(family))
+        for family in QFontDatabase.families()
+        if "emoji" in family.lower()
+    ]
+    colorful = sum(a > 0 and max(r, g, b) - min(r, g, b) > 40 for r, g, b, a in colors)
+    assert colorful > 20, f"drawn with {drawn}; emoji families: {emoji}; pixels: {len(colors)}"
 
 
 def test_missing_resources_are_diagnosed_in_a_fresh_application(tmp_path: Path) -> None:
