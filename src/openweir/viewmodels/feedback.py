@@ -15,6 +15,8 @@ _MESSAGES = {
     "connection_closed": QT_TRANSLATE_NOOP("Feedback", "与服务的连接已断开"),
     "timeout": QT_TRANSLATE_NOOP("Feedback", "服务没有响应"),
     "core_unresponsive": QT_TRANSLATE_NOOP("Feedback", "内核没有响应，请稍后重试"),
+    # An answer over the 8 MiB the control protocol carries, e.g. 100,000 inline rules.
+    "response_too_large": QT_TRANSLATE_NOOP("Feedback", "数据过多，超出了传输上限"),
     "cancelled": QT_TRANSLATE_NOOP("Feedback", "操作已取消"),
     "extension_busy": QT_TRANSLATE_NOOP("Feedback", "系统正在处理扩展请求，请稍后重试"),
     "extension_deactivation_pending": QT_TRANSLATE_NOOP(
@@ -32,8 +34,18 @@ _MESSAGES = {
     "extension_needs_reboot": QT_TRANSLATE_NOOP(
         "Feedback", "网络扩展尚未就绪，请按系统提示完成设置后重试"
     ),
-    # A port or the TUN did not open, e.g. a mixed port another program holds.
+    # The macOS extension could not hand mihomo its TUN; the detail is why.
     "apply_failed": QT_TRANSLATE_NOOP("Feedback", "配置未能生效"),
+    # Ports, such as a mixed port another program holds, or the TUN; the detail names them.
+    "inbound_failed": QT_TRANSLATE_NOOP("Feedback", "未能打开端口或 TUN"),
+    # The Windows service could not write the owner's system proxy, or put theirs back.
+    "system_proxy_failed": QT_TRANSLATE_NOOP("Feedback", "无法更改系统代理"),
+    # Start or Reload took effect, but the system proxy could not follow.
+    "started_without_system_proxy": QT_TRANSLATE_NOOP("Feedback", "已连接，但无法更改系统代理"),
+    "provider_update_failed": QT_TRANSLATE_NOOP("Feedback", "无法更新代理集合或规则集合"),
+    "mesh_login_failed": QT_TRANSLATE_NOOP("Feedback", "无法取得组网的登录链接"),
+    # The Windows service could not take on the user who connects (docs/architecture.md §5.4).
+    "claim_failed": QT_TRANSLATE_NOOP("Feedback", "服务无法切换到当前用户"),
     "invalid_url": QT_TRANSLATE_NOOP("Feedback", "链接无效"),
     "invalid_name": QT_TRANSLATE_NOOP("Feedback", "请输入名称"),
     "invalid_update_interval": QT_TRANSLATE_NOOP("Feedback", "更新间隔必须为正整数小时"),
@@ -65,6 +77,7 @@ _MESSAGES = {
 _WITH_DETAIL = {
     "invalid_config",
     "apply_failed",
+    "inbound_failed",
     "download_failed",
     "http_error",
     "file_unreadable",

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/openweir/app-desktop/src/core/internal/admission"
@@ -39,7 +40,18 @@ const (
 	CodeNotClaimed           = "not_claimed"
 	CodeOwnedByOtherUser     = "owned_by_other_user"
 	CodeServiceRestarting    = "service_restarting"
+	CodeResponseTooLarge     = "response_too_large"
 	codeInternal             = "internal_error"
+
+	// What failed, for the failures that used to be operation_failed with English the UI
+	// could only show as it is (docs/architecture.md §4.3).
+	CodeInboundFailed             = "inbound_failed"
+	CodeSystemProxyFailed         = "system_proxy_failed"
+	CodeStartedWithoutSystemProxy = "started_without_system_proxy"
+	CodeProviderUpdateFailed      = "provider_update_failed"
+	CodeMeshLoginFailed           = "mesh_login_failed"
+	CodeClaimFailed               = "claim_failed"
+	CodeTakeOverFailed            = "take_over_failed"
 )
 
 // The Windows service's answers to callers that are not its owner (docs/architecture.md §5.4).
@@ -104,21 +116,22 @@ type Host interface {
 	// TakeOver is Claim that lets an administrator take over another user's running tunnel
 	// too (decision D5b): stop brings it down first. Anyone else gets what Claim gives them.
 	TakeOver(caller peer.Identity, stop func() error) error
-	// Applied follows Start, Reload and Resume once the core took start: the service keeps
-	// it for the next sign-in and sets the owner's system proxy as its options say. It
-	// keeps nothing, and returns context.Canceled, unless current still holds under the
+	// Applied follows Start, Reload and ResumeContext once the core took start: the service
+	// keeps it for the next sign-in and sets the owner's system proxy as its options say.
+	// It keeps nothing, and returns context.Canceled, unless current still holds under the
 	// lock StopRequested takes to supersede earlier starts.
 	Applied(start *controlpb.StartRequest, current func() bool) error
 	// StopRequested authorizes caller again and keeps the stop intent before waiting
 	// for a busy core. Once caller is admitted it runs supersede, which ends every
-	// earlier Start, Reload and Resume. Neither it nor Applied waits for the OS or the
-	// core under that lock, so a Stop never waits behind them. ResumeAllowed rechecks the
-	// intent when an automatic resume executes.
+	// earlier Start, Reload and ResumeContext. Neither it nor Applied waits for the OS or
+	// the core under that lock, so a Stop never waits behind them. ResumeAllowed rechecks
+	// the intent when an automatic resume executes.
 	StopRequested(caller peer.Identity, supersede func()) error
 	ResumeAllowed() bool
 	RecoveryStatus() (controlpb.RecoveryState, string)
-	// Stopped follows Stop, after which the tunnel stays down; Suspended follows Suspend,
-	// after which it comes back at the owner's next sign-in. Both restore their proxy.
+	// Stopped follows Stop, after which the tunnel stays down; Suspended follows
+	// SuspendContext, after which it comes back at the owner's next sign-in. Both restore
+	// their proxy.
 	Stopped() error
 	Suspending(controlpb.Mode)
 	Suspended() error
@@ -179,15 +192,25 @@ func New(options Options) *Dispatcher {
 	return dispatcher
 }
 
-// Close ends every subscription. It does not stop the engine.
+// Close ends every subscription and withdraws the requests still waiting for their turn.
+// It does not stop the engine.
 func (d *Dispatcher) Close() {
 	d.closeLifetime()
 	d.subscriptions.close()
 }
 
+// Wait returns once the serialized work already in the core returned, after Close: a Start
+// holds the engine's lifecycle lock, which closing the engine needs, for as long as its
+// deadline allows. The watchdog bounds the wait, by replacing a host whose work hangs.
+func (d *Dispatcher) Wait() {
+	d.operations.Wait()
+}
+
 // Handle answers one encoded Request. Every failure, including an undecodable request,
 // becomes an Error result, so the caller always has a Response to send back. ctx lives
-// as long as the caller's connection; subscriptions made on it end with it.
+// as long as the caller's connection; subscriptions made on it end with it. No answer
+// exceeds frame.MaxResponseBytes: the Windows pipe could not carry it, and dropping the
+// connection would drop every other request and subscription on it too.
 func (d *Dispatcher) Handle(ctx context.Context, caller peer.Identity, payload []byte) []byte {
 	if len(payload) > frame.MaxRequestBytes {
 		return EncodeFailure(0, CodeInvalidRequest, "request exceeds the size limit")
@@ -207,7 +230,54 @@ func (d *Dispatcher) Handle(ctx context.Context, caller peer.Identity, payload [
 	case request.Method == nil:
 		return EncodeFailure(id, CodeInvalidRequest, "request names no known method")
 	}
-	return encode(id, d.execute(ctx, caller, &request))
+	response := encode(id, d.execute(ctx, caller, &request))
+	if len(response) > frame.MaxResponseBytes {
+		return EncodeFailure(id, CodeResponseTooLarge, fmt.Sprintf(
+			"the %s answer takes %d bytes, over the %d-byte limit",
+			methodName(&request), len(response), frame.MaxResponseBytes))
+	}
+	return response
+}
+
+// Refusal is server.Gate's. The Windows service lets anyone but its owner call GetInfo and
+// Claim alone, which take a few bytes, so the server refuses a larger request from them
+// unread, with the answer any other method would get them. head is its first bytes.
+func (d *Dispatcher) Refusal(caller peer.Identity) func(head []byte) []byte {
+	if d.host == nil {
+		return nil
+	}
+	err := d.host.Admit(caller)
+	if err == nil {
+		return nil
+	}
+	return func(head []byte) []byte { return encode(requestID(head), hostFailure(err)) }
+}
+
+// requestIDField is Request.id's field number.
+var requestIDField = (&controlpb.Request{}).ProtoReflect().Descriptor().Fields().ByName("id").Number()
+
+// requestID reads a Request's id from the first bytes of its encoding, where encoders put
+// it, ahead of the method; zero when they do not hold it.
+func requestID(head []byte) uint64 {
+	for len(head) > 0 {
+		number, kind, n := protowire.ConsumeTag(head)
+		if n < 0 {
+			return 0
+		}
+		head = head[n:]
+		if number == requestIDField && kind == protowire.VarintType {
+			id, n := protowire.ConsumeVarint(head)
+			if n < 0 {
+				return 0
+			}
+			return id
+		}
+		if n = protowire.ConsumeFieldValue(number, kind, head); n < 0 {
+			return 0
+		}
+		head = head[n:]
+	}
+	return 0
 }
 
 func (d *Dispatcher) dispatch(ctx context.Context, caller peer.Identity, request *controlpb.Request) *controlpb.Response {
@@ -281,7 +351,7 @@ func (d *Dispatcher) hostMethod(ctx context.Context, request *controlpb.Request)
 			return engineFailure(err)
 		}
 		if err == nil && d.host != nil {
-			err = d.host.Stopped()
+			err = coded(CodeSystemProxyFailed, d.host.Stopped())
 		}
 		if intent, ok := ctx.Value(intentKey{}).(requestIntent); ok {
 			err = errors.Join(err, intent.stopError)
@@ -307,14 +377,14 @@ func (d *Dispatcher) claim(ctx context.Context, caller peer.Identity, takeOver b
 	}
 	var err error
 	if takeOver {
-		err = d.host.TakeOver(caller, func() error {
+		err = coded(CodeTakeOverFailed, d.host.TakeOver(caller, func() error {
 			if err := d.engine.Stop(); err != nil {
 				return err
 			}
 			return d.operationActive(ctx)
-		})
+		}))
 	} else {
-		err = d.host.Claim(caller)
+		err = coded(CodeClaimFailed, d.host.Claim(caller))
 	}
 	if err != nil {
 		return hostFailure(err)
@@ -365,12 +435,9 @@ func (d *Dispatcher) Running() bool {
 	return true
 }
 
-// Resume starts the core with the profile the Windows service kept, as Start does, when its
-// owner signs in again (docs/architecture.md §5.2). A core that runs is left alone.
-func (d *Dispatcher) Resume(start *controlpb.StartRequest) error {
-	return d.ResumeContext(context.Background(), start)
-}
-
+// ResumeContext starts the core with the profile the Windows service kept, as Start does,
+// when its owner signs in again or the machine wakes (docs/architecture.md §5.2). A core
+// that runs is left alone. ctx withdraws it only while it waits for its turn.
 func (d *Dispatcher) ResumeContext(ctx context.Context, start *controlpb.StartRequest) error {
 	return d.runLifecycle(ctx, "start", func(work context.Context) error { return d.resume(work, start) })
 }
@@ -395,12 +462,9 @@ func (d *Dispatcher) resume(ctx context.Context, start *controlpb.StartRequest) 
 	return d.commitApplied(ctx, start)
 }
 
-// Suspend stops the core when its owner signs out (decision D5). Unlike Stop, the tunnel
-// comes back at their next sign-in.
-func (d *Dispatcher) Suspend() error {
-	return d.SuspendContext(context.Background())
-}
-
+// SuspendContext stops the core when its owner signs out (decision D5) or the machine
+// sleeps. Unlike Stop, the tunnel comes back at their next sign-in or the wake. ctx
+// withdraws it only while it waits for its turn.
 func (d *Dispatcher) SuspendContext(ctx context.Context) error {
 	return d.runLifecycle(ctx, "stop", func(work context.Context) error {
 		if d.Running() && d.host != nil {
@@ -510,7 +574,7 @@ func (d *Dispatcher) systemProxy(enabled bool) *controlpb.Response {
 	if response := d.systemProxyServed(); response != nil {
 		return response
 	}
-	return d.result(d.host.SetSystemProxy(enabled))
+	return d.result(coded(CodeSystemProxyFailed, d.host.SetSystemProxy(enabled)))
 }
 
 // systemProxyServed is nil when this host can turn the system proxy on, and the refusal
@@ -586,7 +650,7 @@ func (d *Dispatcher) coreMethod(ctx context.Context, caller peer.Identity, reque
 		if update.GetName() == "" {
 			return failure(CodeInvalidRequest, "update_provider needs a provider name")
 		}
-		return d.result(d.engine.UpdateProvider(update.GetKind(), update.GetName()))
+		return d.result(coded(CodeProviderUpdateFailed, d.engine.UpdateProvider(update.GetKind(), update.GetName())))
 	case *controlpb.Request_ListRules:
 		rules := d.engine.ListRules()
 		return &controlpb.Response{Result: &controlpb.Response_ListRules{ListRules: &controlpb.ListRulesResponse{Rules: rules}}}
@@ -737,15 +801,10 @@ func (d *Dispatcher) loginMesh(ctx context.Context, login *controlpb.LoginMeshRe
 		return failure(CodeInvalidRequest, "login_mesh needs the outbound's name")
 	}
 	url, err := d.engine.LoginMesh(ctx, login.GetName())
-	switch {
-	case err == nil:
-		return &controlpb.Response{Result: &controlpb.Response_LoginMesh{LoginMesh: &controlpb.LoginMeshResponse{LoginUrl: url}}}
-	case errors.Is(err, engine.ErrNotRunning), errors.Is(err, engine.ErrInvalidArgument):
-		return engineFailure(err)
+	if err != nil {
+		return engineFailure(coded(CodeMeshLoginFailed, err))
 	}
-	response := failure(CodeOperationFailed, err.Error())
-	response.GetError().Retryable = true
-	return response
+	return &controlpb.Response{Result: &controlpb.Response_LoginMesh{LoginMesh: &controlpb.LoginMeshResponse{LoginUrl: url}}}
 }
 
 func (d *Dispatcher) matchRule(match *controlpb.MatchRuleRequest) *controlpb.Response {
@@ -830,9 +889,37 @@ func (d *Dispatcher) result(err error) *controlpb.Response {
 	return empty()
 }
 
+// codedError tags an error that no sentinel describes with the code of what failed, so
+// that the UI can say it in its own words rather than show the English of a library or
+// the OS.
+type codedError struct {
+	code string
+	err  error
+}
+
+func (e codedError) Error() string { return e.err.Error() }
+
+func (e codedError) Unwrap() error { return e.err }
+
+// coded marks err, if any, as code's. A sentinel it wraps, such as a deadline or a core
+// that is not running, still decides the code.
+func coded(code string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return codedError{code: code, err: err}
+}
+
 // engineFailure maps engine errors to protocol codes. The message drops the sentinel's
 // own text so the UI can show mihomo's error as it is.
 func engineFailure(err error) *controlpb.Response {
+	var inbound *engine.InboundError
+	if errors.As(err, &inbound) {
+		// The ports and the TUN that did not open, as data the UI words itself.
+		response := failure(CodeInboundFailed, strings.Join(inbound.Missing, ", "))
+		response.GetError().Retryable = true
+		return response
+	}
 	for _, known := range []struct {
 		sentinel  error
 		code      string
@@ -854,7 +941,12 @@ func engineFailure(err error) *controlpb.Response {
 			return response
 		}
 	}
-	response := failure(CodeOperationFailed, err.Error())
+	code := CodeOperationFailed
+	var marked codedError
+	if errors.As(err, &marked) {
+		code = marked.code
+	}
+	response := failure(code, err.Error())
 	response.GetError().Retryable = true
 	return response
 }

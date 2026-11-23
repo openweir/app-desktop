@@ -78,10 +78,13 @@ type Service struct {
 	sessionSequence      uint64
 	ownerSessionSequence uint64
 	// owner is nil until the first claim. bound says this process opened the engine in the
-	// owner's home; a process started without an owner never does.
+	// owner's home; a process started without an owner never does. homeSID is whose home
+	// that is: a claim by someone else names the next process's owner, but this process
+	// keeps the former owner's home, and with it their proxy settings in proxy.json.
 	owner      *Record
 	bound      bool
 	home       kept
+	homeSID    string
 	restarting bool
 	// profile is the one the core runs, or ran last.
 	profile     *controlpb.StartRequest
@@ -131,7 +134,7 @@ func Open(ctx context.Context, root, geodataDir string, platform Platform, log *
 	if err := geodata.Seed(geodataDir, home); err != nil {
 		log.Warn("seed the GEO data", "error", err)
 	}
-	s.owner, s.bound, s.home = &record, true, kept{home}
+	s.owner, s.bound, s.home, s.homeSID = &record, true, kept{home}, record.SID
 	s.wantRunning = s.home.wasRunning()
 	s.resumeBlocked = s.home.resumeInterrupted()
 	if s.resumeBlocked && s.wantRunning {
@@ -145,7 +148,10 @@ func Open(ctx context.Context, root, geodataDir string, platform Platform, log *
 }
 
 // Attach hands the service the core, then brings the owner's tunnel back if it was up and
-// they are still in the same Windows logon session (§5.2).
+// they are still in the same Windows logon session (§5.2). That is handled in the background
+// as their sign-in: the core's start can take its whole budget, and the service answers on
+// its pipe meanwhile. A Stop sent then keeps its intent at once and supersedes the resume,
+// which the dispatcher's operation queue orders with it.
 func (s *Service) Attach(core Core) {
 	s.core = core
 	s.mu.Lock()
@@ -162,7 +168,7 @@ func (s *Service) Attach(core Core) {
 	if slices.Contains(sessions, owner.Session) {
 		session = owner.Session
 	}
-	s.SignedIn(session)
+	s.SessionChanged(session, true)
 }
 
 func (s *Service) running() bool { return s.core != nil && s.core.Running() }
@@ -433,8 +439,9 @@ func (s *Service) SystemProxyEnabled() bool {
 	return s.proxyPort != 0
 }
 
-// Close gives the owner their proxy settings back as the service stops, for a shutdown or an
-// upgrade. was_running stays for recovery within the same Windows logon session.
+// Close gives the owner their proxy settings back as the service stops, for a shutdown, an
+// upgrade or a new owner; for a new owner they go to the former one. was_running stays for
+// recovery within the same Windows logon session.
 func (s *Service) Close() {
 	s.cancel()
 	s.mu.Lock()
@@ -450,14 +457,8 @@ func (s *Service) Close() {
 	}
 }
 
-// SignedIn follows a sign-in to session. Only the same logon may recover an old tunnel;
+// signedIn follows a sign-in to session. Only the same logon may recover an old tunnel;
 // a user whose proxy settings the service left behind gets them back.
-func (s *Service) SignedIn(session uint32) {
-	ctx, sequence, _ := s.beginSession(session, true)
-	defer s.finishSession(session, sequence)
-	s.signedIn(ctx, session, sequence)
-}
-
 func (s *Service) signedIn(ctx context.Context, session uint32, sequence uint64) {
 	if ctx.Err() != nil {
 		return
@@ -501,29 +502,24 @@ func (s *Service) signedIn(ctx context.Context, session uint32, sequence uint64)
 			s.log.Warn("clear the previous login's connection intent", "error", err)
 		}
 	}
-	if !resume {
-		if err := s.restoreLeftProxy(); err != nil {
-			s.log.Warn("restore the owner's proxy settings", "error", err)
+	if resume {
+		if err := s.resume(ctx, profile); err != nil {
+			s.log.Error("bring the owner's tunnel back", "error", err)
+		} else if s.running() {
+			s.log.Info("brought the owner's tunnel back", "session", session)
+			return
 		}
-		return
 	}
-	if err := s.resume(ctx, profile); err != nil {
-		s.log.Error("bring the owner's tunnel back", "error", err)
-		return
-	}
-	if s.running() {
-		s.log.Info("brought the owner's tunnel back", "session", session)
+	// Settings a crashed process left in place point at a port nothing listens on unless the
+	// tunnel came back: give the owner theirs.
+	if err := s.restoreLeftProxy(); err != nil {
+		s.log.Warn("restore the owner's proxy settings", "error", err)
 	}
 }
 
-// SignedOut stops the tunnel when its owner signs out of the session they use it from: the
-// TUN takes every user's traffic (decision D5). It comes back at their next sign-in.
-func (s *Service) SignedOut(session uint32) {
-	ctx, sequence, ours := s.beginSession(session, false)
-	defer s.finishSession(session, sequence)
-	s.signedOutOf(ctx, session, ours)
-}
-
+// signedOutOf stops the tunnel when its owner signs out of the session they use it from: the
+// TUN takes every user's traffic, and their intent to connect ends with the logon (decision
+// D5).
 func (s *Service) signedOutOf(ctx context.Context, session uint32, ours bool) {
 	if !ours {
 		return
@@ -581,18 +577,26 @@ func (s *Service) saveRecordLocked() {
 	}
 }
 
-// sessionLocked is a session the owner is signed in to: the one they last used if they still
-// are, or else another.
+// sessionLocked is a session of the user whose home this process opened, the one whose
+// settings proxy.json keeps. While they own the service, it is the session they last used if
+// they still are signed in to it, or else another. After someone else claimed it, the record
+// names the claimant, yet the settings stay the former owner's: they go to the former owner's
+// session, never to the claimant's.
 func (s *Service) sessionLocked() (uint32, error) {
-	if user, err := s.platform.SessionUser(s.owner.Session); err == nil && user == s.owner.SID {
-		return s.owner.Session, nil
+	owns := s.owner != nil && s.owner.SID == s.homeSID
+	if owns {
+		if user, err := s.platform.SessionUser(s.owner.Session); err == nil && user == s.homeSID {
+			return s.owner.Session, nil
+		}
 	}
-	sessions := s.platform.SignedIn(s.owner.SID)
+	sessions := s.platform.SignedIn(s.homeSID)
 	if len(sessions) == 0 {
 		return 0, errors.New("the owner is not signed in")
 	}
-	s.owner.Session = sessions[0]
-	s.saveRecordLocked()
+	if owns {
+		s.owner.Session = sessions[0]
+		s.saveRecordLocked()
+	}
 	return sessions[0], nil
 }
 
@@ -639,8 +643,9 @@ func (s *Service) proxyOn(port uint16) error {
 	return nil
 }
 
-// proxyOff gives the owner their own settings back. When they are not signed in, the
-// settings wait in their home for the next sign-in.
+// proxyOff gives the owner their own settings back; as the process exits for a new owner,
+// that is still the former owner (see sessionLocked). When they are not signed in, the
+// settings wait in their home for their next sign-in.
 func (s *Service) proxyOff() error {
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()

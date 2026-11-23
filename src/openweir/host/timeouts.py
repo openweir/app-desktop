@@ -25,11 +25,14 @@ _TIMEOUTS = {
             "match_rule",
             "convert_to_plan",
             "export_plan",
+            # A GEO chunk can be 256 MiB to read, hash, decode and store (host budget 55 s).
+            "upload_geo",
         ),
         60.0,
     ),
     **dict.fromkeys(("stop", "claim", "set_system_proxy", "login_mesh"), 30.0),
     **dict.fromkeys(("register_warp", "health_check", "test_delay", "update_provider"), 120.0),
+    # The core waits up to a minute for VPN Gate's list, which is over a megabyte.
     "list_vpn_gate": 75.0,
 }
 

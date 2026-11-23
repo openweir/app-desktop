@@ -208,7 +208,19 @@ def compose(
         logs.held,
         crash_directory=store.directory / "crashes",
     )
-    about.installerOpened.connect(desktop.leave)
+
+    def installer_opened(windows_installer: bool) -> None:
+        """Go once the system has opened the update (D41, docs/release.md §3). Windows'
+        installer would close the UI with --quit anyway, and the service keeps the tunnel
+        through the upgrade (was_running). Nothing does that for a disk image: the old system
+        extension's tunnel would run on with no UI while the app is replaced, so OpenWeir quits
+        as 退出 OpenWeir does, disconnecting first."""
+        if windows_installer:
+            desktop.leave()
+        else:
+            desktop.quit()
+
+    about.installerOpened.connect(installer_opened)
     backup = BackupViewModel(
         Backups(store.database),
         library,
@@ -230,7 +242,13 @@ def compose(
             settings_page.refreshInfo()
             settings_page.refreshLoginItem()
             backup.refreshCloud()
-        connections.setActive(shell.currentPage == "connections")
+        connections.setActive(desktop.window_shown and shell.currentPage == "connections")
+
+    def window_shown() -> None:
+        # While the window hides, only the tray's status is polled at full rate (ui.md §8).
+        overview.set_window_shown(desktop.window_shown)
+        logs.set_window_shown(desktop.window_shown)
+        connections.setActive(desktop.window_shown and shell.currentPage == "connections")
 
     def profiles_applied() -> None:
         # The routing page lists the rules the core runs; shown later, it reads them then.
@@ -238,6 +256,8 @@ def compose(
             routing.refresh()
 
     shell.currentPageChanged.connect(page_shown)
+    desktop.windowShownChanged.connect(window_shown)
+    window_shown()
     proxies.selectionApplied.connect(overview.refreshGroups)
     profiles.applied.connect(overview.refreshGroups)
     profiles.applied.connect(proxies.refresh)

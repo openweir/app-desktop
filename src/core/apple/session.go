@@ -19,6 +19,8 @@ import (
 	"github.com/openweir/app-desktop/src/core/internal/geodata"
 	"github.com/openweir/app-desktop/src/core/internal/operation"
 	"github.com/openweir/app-desktop/src/core/internal/peer"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // session is one attached tunnel: an engine in fd mode and its dispatcher.
@@ -29,7 +31,9 @@ type session struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	configured func()
-	contact    func()
+	// contact refreshes the initial configuration guard; handle calls it for the
+	// configuring methods only.
+	contact func()
 }
 
 var (
@@ -85,7 +89,8 @@ func attach(fd int, home, resources string, includeAllNetworks bool) error {
 }
 
 func detach() {
-	defer operation.Guard("detach_tunnel", 20*time.Second, operation.Terminate)()
+	guard := operation.Guard("detach_tunnel", detachLimit, operation.Terminate)
+	defer func() { guard() }()
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
 	mu.RLock()
@@ -100,9 +105,19 @@ func detach() {
 	current = nil
 	mu.Unlock()
 	detaching.dispatcher.Close()
+	// Work already in the core keeps the engine's lifecycle lock for as long as its deadline
+	// allows, 50 s for a Start: longer than detachLimit, which would replace the extension
+	// for waiting on it. That deadline and the dispatcher's watchdog bound the wait; the
+	// limit is for detaching itself.
+	guard()
+	detaching.dispatcher.Wait()
+	guard = operation.Guard("detach_tunnel", detachLimit, operation.Terminate)
 	// Close stops the core; mihomo closes the duplicate its TUN runs on.
 	_ = detaching.engine.Close()
 }
+
+// detachLimit bounds detaching the tunnel, apart from waiting for the work in flight.
+const detachLimit = 20 * time.Second
 
 // handle answers one Request with the attached tunnel's dispatcher. The system restricts
 // provider messages to this app, so there is no peer identity.
@@ -112,12 +127,52 @@ func handle(request []byte) []byte {
 	if current == nil {
 		return control.EncodeFailure(0, control.CodeNotRunning, "the extension has no tunnel attached")
 	}
-	current.contact()
+	if configures(request) {
+		current.contact()
+	}
 	response := current.dispatcher.Handle(current.ctx, peer.Identity{}, request)
 	if current.engine.State() == controlpb.RunState_RUN_STATE_RUNNING {
 		current.configured()
 	}
 	return response
+}
+
+// configuring holds the Request fields of the methods that work toward the first
+// configuration: reading the profiles stored while no core could (D27), validating, and
+// Start itself. Status reads, polls and the other queries are not among them: a UI that
+// came back after its predecessor brought the tunnel up polls the status every second,
+// which says nothing about a configuration on its way.
+var configuring = requestFields("inspect_source", "validate", "start")
+
+func requestFields(names ...protoreflect.Name) map[protowire.Number]bool {
+	fields := (&controlpb.Request{}).ProtoReflect().Descriptor().Fields()
+	numbers := make(map[protowire.Number]bool, len(names))
+	for _, name := range names {
+		numbers[fields.ByName(name).Number()] = true
+	}
+	return numbers
+}
+
+// configures reports whether request calls one of the configuring methods. It reads the
+// top-level tags only, rather than decode a configuration that may be megabytes long; the
+// dispatcher still decodes and checks the whole request.
+func configures(request []byte) bool {
+	for len(request) > 0 {
+		number, kind, n := protowire.ConsumeTag(request)
+		if n < 0 {
+			return false
+		}
+		if configuring[number] {
+			return true
+		}
+		request = request[n:]
+		n = protowire.ConsumeFieldValue(number, kind, request)
+		if n < 0 {
+			return false
+		}
+		request = request[n:]
+	}
+	return false
 }
 
 // network is admission.FDNetwork in the shape the extension's network settings take.

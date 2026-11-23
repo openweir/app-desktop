@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PySide6.QtCore import QCoreApplication
@@ -31,6 +32,7 @@ from openweir.desktop.login import (
     NOT_FOUND,
     NOT_REGISTERED,
     REQUIRES_APPROVAL,
+    SCHTASKS_TIMEOUT_S,
     TASK_NAMESPACE,
     LoginItemError,
     LoginItemStatus,
@@ -38,10 +40,11 @@ from openweir.desktop.login import (
     ScheduledTask,
     UnavailableLoginItem,
     default_login_item,
+    run_schtasks,
     task_enabled,
     task_xml,
 )
-from openweir.desktop.titlebar import ObjC
+from openweir.desktop.objc import ObjC
 from openweir.desktop.tray import TRAY_DIR, tray_icon, tray_supported
 from openweir.host.base import HostError, HostStatus
 from openweir.host.service import ServiceHost
@@ -104,6 +107,21 @@ def test_scheduled_task_round_trip() -> None:
     schtasks.deny = True
     with pytest.raises(LoginItemError, match="Access is denied"):
         task.set_enabled(True)
+
+
+def test_schtasks_that_hangs_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It runs on a worker thread that the interpreter waits for as it exits."""
+    given: dict[str, Any] = {}
+
+    def hanging(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        given.update(options)
+        raise subprocess.TimeoutExpired(command, options["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", hanging)
+    with pytest.raises(LoginItemError, match="did not finish") as raised:
+        run_schtasks(["/Query", "/TN", "OpenWeir"])
+    assert raised.value.code == "login_item_failed"
+    assert given["timeout"] == SCHTASKS_TIMEOUT_S
 
 
 def test_task_definition() -> None:
@@ -287,12 +305,13 @@ def test_quit_without_a_ui_returns_at_once(tmp_path: Path) -> None:
     assert not (tmp_path / LOCK_NAME).exists()
 
 
-def test_instances_are_per_user_and_directory(tmp_path: Path) -> None:
-    name = server_name(tmp_path / "a", "ember")
+def test_instances_are_per_user_directory_and_key(tmp_path: Path) -> None:
+    name = server_name(tmp_path / "a", "key", "ember")
     assert name.startswith("openweir-")
-    assert name == server_name(tmp_path / "a", "ember")
-    assert name != server_name(tmp_path / "a", "other")
-    assert name != server_name(tmp_path / "b", "ember")
+    assert name == server_name(tmp_path / "a", "key", "ember")
+    assert name != server_name(tmp_path / "a", "key", "other")
+    assert name != server_name(tmp_path / "b", "key", "ember")
+    assert name != server_name(tmp_path / "a", "another key", "ember")
 
 
 def test_tray_icons() -> None:

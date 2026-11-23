@@ -25,7 +25,7 @@ type requestIntent struct {
 func (d *Dispatcher) prepareStop(ctx context.Context, caller peer.Identity) (requestIntent, error) {
 	return operation.Run(d.intents, ctx, "record_stop", 5*time.Second, 0,
 		func(work context.Context) (requestIntent, error) {
-			if tooLate(work) {
+			if tooLate(work, minimumWork) {
 				return requestIntent{}, context.DeadlineExceeded
 			}
 			if d.host == nil {
@@ -64,7 +64,9 @@ func (d *Dispatcher) commitApplied(ctx context.Context, start *controlpb.StartRe
 	current := func() bool { return d.currentIntent(ctx) }
 	var err error
 	if d.host != nil && current() {
-		err = d.host.Applied(start, current)
+		// The core runs the profile by now: a failure here leaves the tunnel up without
+		// the system proxy its options ask for, which the UI says as such.
+		err = coded(CodeStartedWithoutSystemProxy, d.host.Applied(start, current))
 	}
 	if current() {
 		return err
@@ -74,7 +76,7 @@ func (d *Dispatcher) commitApplied(ctx context.Context, start *controlpb.StartRe
 	}
 	if d.host != nil {
 		if err := d.host.Stopped(); err != nil {
-			return err
+			return coded(CodeSystemProxyFailed, err)
 		}
 	}
 	return context.Canceled

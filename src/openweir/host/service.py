@@ -52,6 +52,7 @@ from openweir.host.base import (
 from openweir.host.client import ControlClient
 from openweir.host.timeouts import remaining_seconds, request_timeout
 from openweir.host.transport import Opener
+from openweir.host.workers import run_blocking
 from openweir.protocol import control_pb2
 
 pb = control_pb2
@@ -99,8 +100,6 @@ _READS = frozenset(
 # mean it is on its way back.
 _RESTARTING = frozenset({"service_restarting", "connection_closed", "service_unavailable"})
 CLAIM_TIMEOUT_S = 20.0
-# The core waits up to a minute for VPN Gate's list, which is over a megabyte.
-LIST_VPNGATE_TIMEOUT_S = 75.0
 CLAIM_RETRY_S = 0.5
 IDLE_STATUS = HostStatus("stopped", "rule", 0, 0, 0, False, False)
 
@@ -376,7 +375,9 @@ class ServiceHost:
         self.takeover = takeover
         self._client: ControlClient | None = None
         self._connect_lock = asyncio.Lock()
-        self._subscriptions: dict[str, int] = {}
+        # By topic: the subscription's id, and the client of the connection it lives on; a
+        # subscription ends with its connection (docs/architecture.md §4.4).
+        self._subscriptions: dict[str, tuple[ControlClient | None, int]] = {}
         self._connections: list[Connection] = []  # the latest snapshot, shared by every poll
         self._log_level = ""  # the level of the logs subscription
 
@@ -442,8 +443,10 @@ class ServiceHost:
     async def take_over(self, helper: Callable[[], None]) -> None:
         """Stop another user's running tunnel and become the owner (D5b). ``helper`` has the
         service do it with an administrator's rights, and blocks until it did; the service
-        then restarts for us, which the claim waits for."""
-        await asyncio.to_thread(helper)
+        then restarts for us, which the claim waits for. The helper waits for UAC's prompt,
+        as long as the user leaves it open: a daemon thread, so that quitting meanwhile
+        does not wait for it."""
+        await run_blocking(helper)
         await self.close()
         await self.claim()
 
@@ -634,7 +637,7 @@ class ServiceHost:
 
     async def list_vpngate(self, via: str) -> list[VpnGateServer]:
         request = pb.Request(list_vpn_gate=pb.ListVpnGateRequest(via=via))
-        response = await self._call(request, LIST_VPNGATE_TIMEOUT_S)
+        response = await self._call(request)
         return [_vpngate_server_from(server) for server in response.list_vpn_gate.servers]
 
     async def get_mesh_status(self) -> list[MeshStatus]:
@@ -673,21 +676,30 @@ class ServiceHost:
         check = pb.HealthCheckRequest(group=group, test=DELAY_TESTS[test])
         await self._call(pb.Request(health_check=check))
 
+    def _live(self, client: ControlClient | None) -> bool:
+        """Whether a subscription made over ``client`` can still be polled: its connection is
+        the one in use, and open."""
+        return client is self._client and (client is None or not client.closed)
+
     async def _poll(self, topic: str, subscribe: pb.Request) -> list[pb.Event]:
-        """Drain a subscription, re-subscribing once if the service expired it."""
+        """Drain a subscription, subscribing again when its connection closed, and once more
+        when the service no longer knows it: it expired, or the connection closed while the
+        poll was on its way."""
         for attempt in range(2):
-            if topic not in self._subscriptions:
+            held = self._subscriptions.get(topic)
+            if held is None or not self._live(held[0]):
                 response = await self._call(subscribe)
-                self._subscriptions[topic] = response.subscribe.subscription_id
-            request = pb.Request(
-                poll_events=pb.PollEventsRequest(subscription_id=self._subscriptions[topic])
-            )
+                held = (self._client, response.subscribe.subscription_id)
+                self._subscriptions[topic] = held
+            request = pb.Request(poll_events=pb.PollEventsRequest(subscription_id=held[1]))
             try:
                 return list((await self._call(request)).poll_events.events)
             except HostError as error:
                 if error.code != "unknown_subscription" or attempt:
                     raise
-                del self._subscriptions[topic]
+                # A reconnect may have dropped it already, or another poll replaced it.
+                if self._subscriptions.get(topic) == held:
+                    del self._subscriptions[topic]
         raise AssertionError("unreachable")
 
     async def poll_traffic(self) -> list[TrafficSample]:
@@ -743,8 +755,11 @@ class ServiceHost:
 
     async def _unsubscribe(self, topic: str) -> None:
         """End a subscription now rather than leave it to expire; one that already expired
-        is fine."""
-        request = pb.UnsubscribeRequest(subscription_id=self._subscriptions.pop(topic))
+        is fine, and one whose connection closed ended with it."""
+        held = self._subscriptions.pop(topic, None)
+        if held is None or not self._live(held[0]):
+            return
+        request = pb.UnsubscribeRequest(subscription_id=held[1])
         try:
             await self._call(pb.Request(unsubscribe=request))
         except HostError as error:

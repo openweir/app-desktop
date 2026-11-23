@@ -75,8 +75,11 @@
   局域网连接和 TUN 协议栈取自设置。
 - 错误码：配置被拒绝时为 `invalid_config`（`message` 是 mihomo 的原始错误，界面显示在「配置无效：」之后）；
   未运行时 Reload 返回 `not_running`；运行中 Start 返回 `already_running`；端口打不开（例如混合端口被其他程序
-  占用）时为 `apply_failed`，`message` 是系统的监听错误，界面显示在「配置未能生效：」之后，Reload 失败时隧道
-  保持原来的配置和端口，Start 失败时状态为"连接失败"。中文提示在 `viewmodels/feedback.py`。
+  占用）时为 `inbound_failed`，`message` 列出没打开的端口或 TUN（如 `mixed-port 9347`），界面显示在
+  「未能打开端口或 TUN：」之后，Reload 失败时隧道保持原来的配置和端口，Start 失败时状态为"连接失败"。Windows
+  上配置已生效、系统代理却没能更改时为 `started_without_system_proxy`，隧道照常运行，界面提示「已连接，但无法
+  更改系统代理」。内核的英文原文只跟在需要它的提示后面（配置错误、下载失败等），其余的码由界面自己措辞；中文提示在
+  `viewmodels/feedback.py`。
 - 只有 DIRECT、没有任何节点的配置是合法的；策略组或规则引用了不存在的节点或策略组时，内核拒绝。
 
 ## 2. 配置存储
@@ -343,9 +346,13 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
 - **长名称**（DESIGN.md「长名称」）：`UiText` 被截断（`truncated`）时才用一个 `Loader` 建出悬停处理和
   `AppToolTip`，完整显示的文字不多建对象；所以名称只要设了 `elide` 和宽度约束，悬停提示随之而来。名称在
   按钮或行里时，按钮 `Layout.fillWidth` 加 `Layout.maximumWidth: implicitWidth`，同一行的标签用
-  `Layout.minimumWidth` 保住宽度；嵌在固定文字里的名称用 `Text.ElideMiddle`。`AppMenu` 的宽度以
-  `menu-max-width` 为上限。`scripts/preview.py --long-names` 用 `tests/support/simulated.py` 里的
-  `LONG_*` 样本（中文、英文、Emoji）给订阅、节点、策略组、方案、组网和连接起长名称。
+  `Layout.minimumWidth` 保住宽度；嵌在固定文字里的名称用 `Text.ElideMiddle`。Qt Quick Layouts 里
+  没有 `Layout.fillWidth` 的项保持首选宽度，只有填充的项会缩到各自的 `Layout.minimumWidth`（默认 0），
+  所以要保住宽度的只是填充的标签；固定的项加起来比行宽时，行不缩小它们，而是让它们超出行尾。
+  `AppMenu` 的宽度以 `menu-max-width` 为上限，高度最多 10 项。`scripts/preview.py --long-names` 用
+  `tests/support/simulated.py` 里的 `LONG_*` 样本（中文、英文、Emoji）给订阅、节点、策略组、方案、组网和
+  连接起长名称；测试模块把 `long_names` 夹具改为 `True` 就用同样的样本。`tests/test_layout.py` 用它在
+  960 × 640 的窗口和 Windows 的标题带下检查各页：只有名称让出宽度，表格列与表头对齐，没有内容超出所在的行。
 - **测试**：`tests/test_qml.py` 检查 Theme.qml 与 DESIGN.md 一致、两组颜色角色相同，并按 DESIGN.md 的用法
   核对两种外观的对比度；`tests/test_appearance.py` 用 `tests/support/appearance.py` 模拟系统切换外观；
   `tests/test_app.py` 在浅色和深色下加载界面，并检查系统切换后窗口立即重绘。
@@ -375,7 +382,7 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
 
 **连接页**（`models/connections.py`、`viewmodels/connections.py`）：
 
-- 只在页面显示时每秒拉取；离开页面停止拉取，并丢弃速率样本。
+- 只在页面显示时每秒拉取；离开页面或隐藏窗口时停止拉取，并丢弃速率样本。
 - 内核只给每条连接的累计字节数，速率是最近 4 次拉取里累计值的变化除以经过的时间。取 4 次的平均，一是让排序
   不随每秒的抖动跳动，二是抹平"两次拉到同一份快照"带来的 0 和翻倍。
 - 搜索不区分大小写，匹配主机、目标地址、进程、规则和链路；网络筛选为全部 / TCP / UDP。排序有速率、流量、
@@ -389,7 +396,8 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
 
 **日志页**（`models/logs.py`、`viewmodels/logs.py`）：
 
-- 应用启动后就开始收集，与当前显示哪一页无关，打开日志页时能看到之前发生的事。每 0.5 秒拉取一次，界面最多
+- 应用启动后就开始收集，与当前显示哪一页无关，打开日志页时能看到之前发生的事。每 0.5 秒拉取一次，窗口隐藏时
+  每 10 秒一次（内核 30 秒没被拉取的订阅会失效，缓冲区留着这期间的行），窗口再显示时立即拉取；界面最多
   保留最近 5000 条，更早的丢弃。
 - **级别**分两层：
   - 页面上的级别是显示过滤：只显示不低于所选级别的行。调高或调低都立即作用于已经收到的行，不会丢失什么。
@@ -474,8 +482,9 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
     使用 · 另一位用户已连接，对方断开后才能在这里连接」，连接开关和托盘的「连接」不可用。管理员（D5b）看到的是
     「其他用户正在使用 · 另一位用户已连接」，右侧多一个「接管」按钮。它先弹出破坏性确认框「接管其他用户的隧道？」，
     正文「另一位用户的连接会断开，隧道改由你使用。需要管理员权限。」；确认后 UAC 弹出提示，标题栏写「正在接管…」，
-    直到服务为新属主重启完。UAC 里选「否」时什么都不变；接管辅助进程失败时标题栏写「无法接管隧道」。接管后隧道是
-    断开的，由用户自己连接。是不是管理员由组装时的 `take_over` 决定（`app.default_take_over`，只有 Windows 上装好
+    直到服务为新属主重启完。UAC 里选「否」时什么都不变；接管辅助进程失败、或 60 秒没有结束
+    （`elevation.HELPER_WAIT_S`）时标题栏写「无法接管隧道」。UAC 提示开着时等待的是 daemon 线程，退出 OpenWeir
+    不等它。接管后隧道是断开的，由用户自己连接。是不是管理员由组装时的 `take_over` 决定（`app.default_take_over`，只有 Windows 上装好
     的服务才有），`OverviewViewModel.canTakeOver` 只在其他用户的隧道运行时为真。
   - **侧栏的「代理」**（D27，DESIGN.md「侧栏导航」）：代理页列的是运行中内核的策略组，内核只在隧道运行时回答
     `ListGroups`，所以「代理」只在连接开关开着、不在进行中时出现：概览的 `connected` 为真且 `connectionChanging`
@@ -505,7 +514,7 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   - **macOS 不设系统代理**：扩展不提供 `SetSystemProxy`（architecture.md §6.3），TUN 已经接管全部流量，所以
     不列这一行，`system_proxy` 在 macOS 上不起作用。
   - **端口、局域网连接与 TUN 协议栈**：隧道运行时先带新值 Reload，成功后才写入设置；内核拒绝（如端口被占用，
-    `apply_failed`；内核不带 `with_gvisor` 时选了 `gvisor` 或 `mixed`，`invalid_config`）时保留原值，错误写在对应的
+    `inbound_failed`；内核不带 `with_gvisor` 时选了 `gvisor` 或 `mixed`，`invalid_config`）时保留原值，错误写在对应的
     行下。隧道停止时直接写入。
   - **TUN 协议栈**在"接管方式"分组里 TUN 模式的下一行，是下拉框：跟随配置、system、mips、gvisor、mixed，默认
     mips。栈名照 mihomo 配置里 `tun.stack` 的值写成小写，不翻译。
@@ -547,7 +556,7 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   - 拖动和双击：侧栏顶部和页面标题栏（`PageHeader`，向上、向两侧盖住页边距）下面各垫一层 `TitleBandArea`。
     拖过阈值后调用 `startSystemMove()`，由系统移动窗口，贴靠照常；双击按 `TitleBar.doubleClickAction()`
     缩放或最小化。控件在它上面，点击归控件。页面滚动后，滚进标题带的内容不能拖动窗口，侧栏顶部始终可以。
-  - macOS：红绿灯由系统绘制和定位。侧栏上内边距取 `sidebar-top-macos` 与"安全边距上沿 + 24"中较大的一个，
+  - macOS：红绿灯由系统绘制和定位。侧栏上内边距取 `sidebar-top-macos` 与"安全边距上沿 + 8"中较大的一个，
     系统标题栏更高时标记跟着下移。Qt 不隐藏窗口标题，`attach` 经 Objective-C 运行时把 `titleVisibility`
     设为隐藏，读屏和「窗口」菜单仍有标题。双击读系统设置 `AppleActionOnDoubleClick`：`Minimize` 最小化，
     `None` 不动，其余缩放。
@@ -608,6 +617,9 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
       滚动位置和键盘焦点不保留。窗口上还开着对话框或菜单时不卸页面，只释放图形资源，留着用户没做完的编辑。
     - 隐藏期间托盘菜单、「未能断开连接」对话框、授权引导和一键导入链接照常：它们先 `present()`，页面随之装上。
       订阅更新、自动备份等定时任务在 ViewModel 里，不受影响；网状网络的状态只在分流页显示时查询，卸下后不再查。
+    - 隐藏期间少轮询（`DesktopViewModel.windowShownChanged`，composition.py 分发）：概览仍每秒读状态，托盘的状态、
+      连接和出站模式要用，但不拉流量、连接和代理组，流量图清零；连接页停止拉取；日志改为每 10 秒（第 7 节）。窗口
+      显示时概览立即连同代理组刷新一次，订阅留着的流量样本补上隐藏期间的最后几十秒。
     - 实测（macOS，`scripts/preview.py` 的模拟宿主）：先显示再隐藏从约 232 MB 降到 135–160 MB，登录时隐藏启动从
       145 MB 降到 103 MB，显示中不变（250–280 MB）；释放后再显示 `present()` 约 100 ms、首帧 120–160 ms，原来
       10 ms 左右。多次显示隐藏后停在 160 MB 左右，多出的是 malloc 没还给系统的空闲页，活对象各轮之间不增长。
@@ -630,22 +642,34 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
     退出 Apple Event 带
     `kAEQuitReason`；其他平台上 `Quit` 事件只来自系统（Windows 的 `WM_ENDSESSION`），托盘的退出不经过它。
     离开事件循环用 `exit`，不用 `quit`：macOS 上 `quit` 会经 `terminate:` 再变成一个 `Quit` 事件。
-  - 应用内更新的下载和校验在界面进程里，退出时随之取消，不拖住退出。Windows 安装器用 `--quit` 关闭界面，不断开，
-    升级后服务按 `was_running` 恢复隧道（architecture.md 第 9 节）；macOS 的磁盘映像由用户自己退出 OpenWeir（照常
-    断开），替换后手动连接。
+  - 应用内更新的下载和校验在界面进程里，退出时随之取消，不拖住退出。系统打开安装包后界面就退出（release.md
+    第 3 节第 5 步），两个平台不同：Windows 上直接离开、不断开，和安装器的 `--quit` 一样，升级后服务按 `was_running`
+    恢复隧道（architecture.md 第 9 节）；macOS 打开磁盘映像后调用 `DesktopViewModel.quit`，像「退出 OpenWeir」一样先
+    断开再退出，断开失败时同样询问，替换后由用户打开新版本、手动连接。macOS 没有替用户保管隧道的服务：不断开的话，
+    旧版本系统扩展里的隧道会在没有界面的情况下继续运行，正是 D41 要避免的；新版本的界面还得和旧扩展通信，直到
+    下次连接时激活新扩展。
   - 界面崩溃或被结束时没有机会断开，隧道仍由服务或系统扩展维持（architecture.md §1）。
 - **单实例**：第一个界面在用户数据目录持有 `ui.lock`（`QLockFile`，进程不在了的锁视为过期），并以
-  `openweir-<用户名和数据目录的哈希>` 为名监听 `QLocalServer`（只允许同一用户连接）。后来的界面拿不到
-  锁，就连上这个名字发一行 `activate`，然后退出；第一个界面收到后显示并激活窗口。后来的界面是带着一键导入
-  链接启动的（Windows 上链接是命令行参数），就改发 `open <链接>`，第一个界面显示窗口并预填导入表单
+  `openweir-<用户名、数据目录和 ui.key 的哈希>` 为名监听 `QLocalServer`（只允许同一用户连接）。`ui.key` 是
+  持有锁的界面在数据目录里生成的 128 位随机数（权限 0600；Windows 上数据目录在用户自己的配置文件里，ACL
+  只给本用户、SYSTEM 和管理员），以后一直沿用，坏了才重新生成；后来的界面每次连接前读它，没有就稍后再试。
+  后来的界面拿不到锁，就连上这个名字发一行 `activate`，然后退出；第一个界面收到后显示并激活窗口。后来的界面是
+  带着一键导入链接启动的（Windows 上链接是命令行参数），就改发 `open <链接>`，第一个界面显示窗口并预填导入表单
   （release.md 第 7 节）；一行超过 16 KiB 的消息被丢弃。Windows 上后来的界面先调用
   `AllowSetForegroundWindow`，让第一个界面能把窗口带到前台。由锁而不是由服务端名字来判断，是因为 macOS 上
   崩溃的界面会留下 socket 文件，而且两个同时启动的界面拿锁时只有一个能成功。
+  - **只写给本用户的界面**：链接里常带着订阅的 token，而名字本身证明不了什么：Windows 的管道名全局可见，
+    任何用户都能列出，也能在本用户的界面没有监听时抢先建一个同名管道（Linux 上 `/tmp` 里的 socket 也一样）。
+    `ui.key` 只让别的用户无法事先算出名字；真正的保证是写之前的核对：后来的界面和 `--quit` 连上以后，先确认
+    对端以本用户身份运行，不是就断开、什么也不写（记一行警告），按连接失败处理。Windows 上用
+    `GetNamedPipeServerProcessId` 取管道服务端的进程，比较它的令牌用户 SID 和自己的（读不了对方的令牌，如别的用户
+    的进程，算作不是）；macOS 用 `getpeereid`、Linux 用 `SO_PEERCRED` 取 socket 对端监听时的 uid，与自己的
+    有效 uid 比较。别人占着这个名字时，后来的界面送不到消息，只是退出；`--quit` 等满 10 秒以 1 退出。
 - **`--quit`**：`OpenWeir.exe --quit`（macOS 上是 `OpenWeir.app/Contents/MacOS/OpenWeir --quit`）不启动界面，只请
   正在运行的界面退出：拿不到锁时发一行 `quit`，第一个界面收到后不断开隧道，直接离开事件循环（D41）；
   然后每 100 毫秒试一次锁，拿到（界面已关闭数据库并放开锁，或进程已经不在）就放开并以 0 退出，10 秒还拿不到
-  以 1 退出。没有界面在运行时立即以 0 退出，不创建任何文件。它只能请到同一用户、同一数据目录的界面。Windows
-  安装器和卸载器用它关闭界面（architecture.md 第 9 节）。
+  以 1 退出。没有界面在运行时立即以 0 退出，不创建任何文件。它只能请到同一用户、同一数据目录的界面，也只写给以
+  本用户身份运行的服务端（见上）。Windows 安装器和卸载器用它关闭界面（architecture.md 第 9 节）。
 - **备份与同步**：设置页左栏的一个分组，由 `viewmodels/backup.py` 的 `BackupViewModel` 提供（storage.md 第 3 到 6 节）。
   备份不加密，但界面不为此单独提示（D30）：导出、开启 iCloud、登录 Google Drive 都不弹确认框，说明里也不写。分组里有：
   - 「导出到文件」：「导出…」直接打开系统的保存对话框，默认文件名 `openweir-backup-<时间>.json`。平时只有标题；导出后
@@ -688,7 +712,8 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
     交互式令牌、不提权运行，普通优先级，没有运行时限，动作是 `<界面>.exe --background`（界面只进托盘）。
     任务名 `OpenWeir (<域>_<用户名>)`。用计划任务而不是注册表的 `Run` 键：登录后立即启动，不受 Windows
     对启动项的延迟；卸载器按同一个任务名清理（`package/windows/setup.ps1`）。读状态用
-    `schtasks /Query /XML`，用户在任务计划程序里禁用的任务视为关闭。
+    `schtasks /Query /XML`，用户在任务计划程序里禁用的任务视为关闭。`schtasks` 30 秒没有结束就放弃，报
+    `login_item_failed`，挂住的它不会拖住退出。
     Windows 的说明为「登录时打开并自动连接」。仅登录任务的 `--background` 启动检查真实任务状态并
     发起一次连接，使用当前分流和 TUN / 系统代理设置；手动打开保持原有行为。服务尚未就绪时最多等待
     一分钟，不反复重试连接失败，不覆盖已有连接或后台恢复，不接管其他用户的隧道。用户断开、退出或

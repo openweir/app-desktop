@@ -7,11 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QLocale, QObject
+from PySide6.QtCore import QCoreApplication, QEvent, QLocale, QObject, QTranslator
 from pytestqt.qtbot import QtBot
 
 from openweir.host.base import HostError
-from openweir.i18n import LANG_ENV, resolve_language, system_ui_languages, ui_locale
+from openweir.i18n import (
+    LANG_ENV,
+    Translations,
+    resolve_language,
+    system_ui_languages,
+    ui_locale,
+)
 from openweir.models import format as fmt
 from openweir.models.profiles import ProfileError
 from openweir.models.store import ProfileStore
@@ -33,6 +39,24 @@ def test_english_is_finished() -> None:
 
 def test_compiled_catalogs_match() -> None:
     assert stale_binaries() == []
+
+
+def test_switching_languages_deletes_the_catalogs_it_leaves(qapp: QCoreApplication) -> None:
+    def catalogs() -> int:
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        return len(qapp.findChildren(QTranslator))
+
+    before = catalogs()
+    locale = QLocale()
+    translations = Translations(qapp)
+    try:
+        for language in ("en", "zh", "en", "en", "en"):
+            translations.apply(language)
+            assert catalogs() == before + (language == "en")
+    finally:
+        translations.remove()
+        QLocale.setDefault(locale)
+    assert catalogs() == before
 
 
 @pytest.mark.parametrize(
@@ -205,3 +229,13 @@ def test_english_failures() -> None:
     assert timeout == "The service isn’t responding"  # noqa: RUF001
     assert failure_text(HostError("brand_new", "it broke")) == "Operation failed: it broke"
     assert failure_text(RuntimeError("boom")) == "Operation failed: boom"
+    # The core's own English is left out where the code says it all.
+    too_large = HostError("response_too_large", "the list_rules answer takes 11135024 bytes")
+    assert failure_text(too_large) == "Too much data; it exceeds the transfer limit"
+    proxy = HostError("started_without_system_proxy", "set the owner's system proxy: denied")
+    assert failure_text(proxy) == "Connected, but couldn’t change the system proxy"  # noqa: RUF001
+    provider = HostError("provider_update_failed", "update provider ads: EOF")
+    assert failure_text(provider) == "Couldn’t update the proxy or rule provider"  # noqa: RUF001
+    # What did not open is data, named in the UI's words.
+    inbound = HostError("inbound_failed", "mixed-port 9347, TUN")
+    assert failure_text(inbound) == "Couldn’t open a port or the TUN: mixed-port 9347, TUN"  # noqa: RUF001
