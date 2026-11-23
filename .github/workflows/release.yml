@@ -3,65 +3,125 @@ name: Release
 # The signed and notarized macOS build (apple/README.md): OpenWeir.app from scripts/build_app.py,
 # notarized and stapled, in a notarized disk image with its SHA-256. And the Windows installers
 # from scripts/build_windows.py, signed with Azure Artifact Signing (D42), with their SHA-256.
-# Runs for v* tags and by hand, in the release environment: its reviewers approve each run
-# before the jobs get the signing secrets, the Azure sign-in and the Google OAuth client. For a
-# tag, a last job puts all three installers and SHA256SUMS into a draft GitHub Release
-# (docs/release.md §1), which a person publishes. The source is the tag itself (D43).
+# The last jobs of CI (ci.yml) call this on a push to main once every check has passed, so it
+# runs this commit's copy of the workflow. The version comes from git (scripts/next_version.py):
+# the newest vX.Y.Z tag and the conventional commits after it, or pyproject.toml's before the
+# first release; CI computes it once and passes it in. The builds run in the release
+# environment: its reviewers approve each run before the jobs get the signing secrets, the Azure
+# sign-in and the Google OAuth client. A last job puts all three installers and SHA256SUMS into
+# a draft GitHub Release v<version> at this commit (docs/release.md §1), which a person
+# publishes; publishing creates the tag, which is the source (D43).
 on:
-  workflow_dispatch:
-  push:
-    tags: ["v*"]
-
-permissions:
-  contents: read
-
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  workflow_call:
+    inputs:
+      version:
+        description: The version CI computed (scripts/next_version.py)
+        required: true
+        type: string
 
 env:
   UV_HTTP_RETRIES: "5"
 
 jobs:
+  # Whether this commit is still main's tip and its version is new: a later main push
+  # supersedes it, and a version that is already released (or older) publishes nothing.
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: openweir-desktop-release
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - name: Whether the version is new
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          # The updater reads only X.Y.Z tags (docs/release.md §2).
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Version '$VERSION' is not X.Y.Z"
+            exit 1
+          fi
+          version="$VERSION"
+          tag="v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$GITHUB_REF" != refs/heads/main || "$main" != "$GITHUB_SHA" ]]; then
+            echo "A later main commit has superseded this CI run." >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/released"
+          if grep -Fxq "$tag" "$RUNNER_TEMP/released"; then
+            echo "$tag is already released." >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          newest=$( { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$RUNNER_TEMP/released" || true; echo "$tag"; } | sort -V | tail -1 )
+          if [[ "$newest" != "$tag" ]]; then
+            echo "::error::$tag is older than the released $newest"
+            exit 1
+          fi
+          echo "Releasing $tag from $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
   macos:
+    needs: qualify
+    if: needs.qualify.outputs.publish == 'true'
     name: macOS universal (signed and notarized)
     # The app needs macOS 26 (D28), so the release is built and checked on that system.
     runs-on: macos-26
     environment: release
+    permissions:
+      contents: read
     env:
       # product.json leaves the signing identities empty; the release sets them (D47).
       OPENWEIR_APPLE_TEAM_ID: ${{ vars.OPENWEIR_APPLE_TEAM_ID }}
-    timeout-minutes: 120
+    # The build takes about an hour; notarizing the app and the image may take up to three
+    # attempts each (scripts/notarize.py).
+    timeout-minutes: 240
+    outputs:
+      google_drive: ${{ steps.google.outputs.bundled }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-      - uses: actions/setup-go@v7
+      # The version qualify passed on, into pyproject.toml before anything is built.
+      - name: Version
+        id: version
+        env:
+          VERSION: ${{ needs.qualify.outputs.version }}
+        run: |
+          uv run --no-project python scripts/next_version.py --set "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dmg=OpenWeir-$VERSION-macos-universal.dmg" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
+      # The one build tool not pinned: Homebrew installs only its current XcodeGen
+      # (docs/maintenance.md §5.4).
       - name: XcodeGen
         run: |
           xcodebuild -version
           brew install xcodegen
+          xcodegen --version
+      # With the build tools (Nuitka, and dmgbuild on macOS) from the lock's build group.
       - name: Install (locked)
-        run: uv sync --frozen
-      - uses: actions/cache@v6
+        run: uv sync --frozen --group build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/geodata
           key: geodata-${{ hashFiles('scripts/fetch_geodata.py') }}
-      - name: Version
-        id: version
-        run: |
-          version="$(uv run --no-project python -c \
-            'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "dmg=OpenWeir-$version-macos-universal.dmg" >> "$GITHUB_OUTPUT"
 
       # A keychain of its own holds the certificate; the two profiles go where Xcode and
       # scripts/build_apple.py look for them by name. The build checks the rest: the identity
@@ -129,14 +189,21 @@ jobs:
           chmod 600 "$signing/AuthKey.p8"
 
       # Google Drive backup needs the project's OAuth client (docs/maintenance.md §2.8); the
-      # build bundles it, and a build without one has no Google Drive backup.
+      # build bundles it, and a build without one has no Google Drive backup. The feature is
+      # optional (docs/storage.md §4), so its absence warns rather than fails, in the run's
+      # summary and at the top of the draft's notes (the release job).
       - name: Google OAuth client
+        id: google
         env:
           OPENWEIR_GOOGLE_CLIENT_ID: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_ID }}
           OPENWEIR_GOOGLE_CLIENT_SECRET: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_SECRET }}
         run: |
           if [[ -z "$OPENWEIR_GOOGLE_CLIENT_ID" || -z "$OPENWEIR_GOOGLE_CLIENT_SECRET" ]]; then
             echo "::warning::No Google OAuth client in the release environment; this app has no Google Drive backup."
+            echo "### No Google Drive backup in the macOS app: the release environment has no Google OAuth client" >> "$GITHUB_STEP_SUMMARY"
+            echo "bundled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "bundled=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Rosetta for the x64 Python compiler
@@ -149,18 +216,19 @@ jobs:
         env:
           OPENWEIR_GOOGLE_CLIENT_ID: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_ID }}
           OPENWEIR_GOOGLE_CLIENT_SECRET: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_SECRET }}
-        run: uv run --frozen --with nuitka==4.2.2 python scripts/build_app.py
+        run: uv run --frozen --group build python scripts/build_app.py
 
       # The app is notarized and stapled first, so that it opens offline once copied out of
-      # the image; then the image itself.
+      # the image; then the image itself. notarize.py tries submitting, waiting and stapling
+      # again when Apple or the network fails.
       - name: Notarize the app
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
           ditto -c -k --sequesterRsrc --keepParent build/app/OpenWeir.app "$RUNNER_TEMP/OpenWeir.zip"
-          uv run --no-project python scripts/notarize.py "$RUNNER_TEMP/OpenWeir.zip"
-          xcrun stapler staple build/app/OpenWeir.app
+          uv run --no-project python scripts/notarize.py "$RUNNER_TEMP/OpenWeir.zip" \
+            --staple build/app/OpenWeir.app
           xcrun stapler validate build/app/OpenWeir.app
           # Notarization accepted and the ticket stapled are the gate. Gatekeeper's own checks
           # only warn (docs/maintenance.md §3): on the runner syspolicy_check stops at an
@@ -179,7 +247,7 @@ jobs:
         env:
           DMG: ${{ steps.version.outputs.dmg }}
         run: |
-          uv run --no-project --with dmgbuild==1.6.7 python scripts/build_dmg.py \
+          uv run --frozen --group build python scripts/build_dmg.py \
             build/app/OpenWeir.app "build/release/$DMG"
           codesign --force --sign "$IDENTITY" --timestamp "build/release/$DMG"
           codesign --verify --strict "build/release/$DMG"
@@ -190,8 +258,7 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
         run: |
-          uv run --no-project python scripts/notarize.py "build/release/$DMG"
-          xcrun stapler staple "build/release/$DMG"
+          uv run --no-project python scripts/notarize.py "build/release/$DMG" --staple "build/release/$DMG"
           xcrun stapler validate "build/release/$DMG"
           hdiutil verify "build/release/$DMG"
           cd build/release
@@ -199,7 +266,7 @@ jobs:
           cat "$DMG.sha256"
           ls -l
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-macos-universal
           path: build/release/
@@ -208,7 +275,7 @@ jobs:
           retention-days: 30
 
       - name: Retain macOS crash symbols
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-macos-symbols-${{ github.sha }}
           path: |
@@ -223,7 +290,7 @@ jobs:
         run: |
           [[ -d build/app/OpenWeir.app ]] || exit 0
           ditto -c -k --sequesterRsrc --keepParent build/app/OpenWeir.app "$RUNNER_TEMP/OpenWeir-inspect.zip"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: failure()
         with:
           name: openweir-app-inspect
@@ -248,10 +315,16 @@ jobs:
           rm -rf "$signing"
 
   windows:
+    needs: qualify
+    if: needs.qualify.outputs.publish == 'true'
     name: Windows ${{ matrix.arch }} (signed)
     runs-on: ${{ matrix.os }}
     environment: release
     timeout-minutes: 120
+    # Both architectures build with the same environment's secrets, so either leg's answer is
+    # the job's.
+    outputs:
+      google_drive: ${{ steps.google.outputs.bundled }}
     # GitHub's OIDC token for azure/login: Azure's federated credential for the signing
     # identity trusts this repository's release environment and nothing else.
     permissions:
@@ -275,43 +348,50 @@ jobs:
       OPENWEIR_WINDOWS_SIGNER: ${{ vars.OPENWEIR_WINDOWS_SIGNER }}
       OPENWEIR_WINDOWS_SIGNER_EKU: ${{ vars.OPENWEIR_WINDOWS_SIGNER_EKU }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-      - uses: actions/setup-go@v7
+      # The version qualify passed on, into pyproject.toml before anything is built.
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          VERSION: ${{ needs.qualify.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          uv run --no-project python scripts/next_version.py --set "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "installer=OpenWeir-$VERSION-windows-$ARCH-setup.exe" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
       - name: NSIS
         run: ./package/windows/install-nsis.ps1
+      # With the build tools (Nuitka, and dmgbuild on macOS) from the lock's build group.
       - name: Install (locked)
-        run: uv sync --frozen
-      - uses: actions/cache@v6
+        run: uv sync --frozen --group build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/geodata
           key: geodata-${{ hashFiles('scripts/fetch_geodata.py') }}
-      - name: Version
-        id: version
-        shell: bash
-        run: |
-          version="$(uv run --no-project python -c \
-            'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "installer=OpenWeir-$version-windows-${{ matrix.arch }}-setup.exe" >> "$GITHUB_OUTPUT"
 
+      # As in the macOS job: optional, so a warning in the summary and the draft's notes.
       - name: Google OAuth client
+        id: google
         shell: bash
         env:
           OPENWEIR_GOOGLE_CLIENT_ID: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_ID }}
           OPENWEIR_GOOGLE_CLIENT_SECRET: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_SECRET }}
+          ARCH: ${{ matrix.arch }}
         run: |
           if [[ -z "$OPENWEIR_GOOGLE_CLIENT_ID" || -z "$OPENWEIR_GOOGLE_CLIENT_SECRET" ]]; then
             echo "::warning::No Google OAuth client in the release environment; this installer has no Google Drive backup."
+            echo "### No Google Drive backup in the Windows $ARCH installer: the release environment has no Google OAuth client" >> "$GITHUB_STEP_SUMMARY"
+            echo "bundled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "bundled=true" >> "$GITHUB_OUTPUT"
           fi
 
       # --sign links the service with SignedRelease: it accepts only a UI with OpenWeir's
@@ -321,7 +401,7 @@ jobs:
         env:
           OPENWEIR_GOOGLE_CLIENT_ID: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_ID }}
           OPENWEIR_GOOGLE_CLIENT_SECRET: ${{ secrets.OPENWEIR_GOOGLE_CLIENT_SECRET }}
-        run: uv run --frozen --with nuitka==4.2.2 python scripts/build_windows.py --arch ${{ matrix.arch }} --skip-installer --sign
+        run: uv run --frozen --group build python scripts/build_windows.py --arch ${{ matrix.arch }} --skip-installer --sign
 
       # Azure Artifact Signing (D42, docs/release.md §1): signtool with Artifact Signing's dlib,
       # both x64, at exact versions with their SHA-256. The dlib is built only for x86 and x64,
@@ -329,7 +409,7 @@ jobs:
       # the native one in C:\Program Files\dotnet\x64; what they sign may be any architecture.
       # metadata.json names the account and the certificate profile, and leaves the dlib only
       # the Azure CLI's sign-in.
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           dotnet-version: "10.0.x"
           architecture: x64
@@ -358,7 +438,19 @@ jobs:
           foreach ($package in $packages) {
             $id = $package.Id.ToLowerInvariant()
             $archive = Join-Path $tools "$id.nupkg"
-            Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/$id/$($package.Version)/$id.$($package.Version).nupkg" -OutFile $archive
+            $uri = "https://api.nuget.org/v3-flatcontainer/$id/$($package.Version)/$id.$($package.Version).nupkg"
+            # NuGet's CDN fails now and then: three attempts, 15 and 30 seconds apart.
+            for ($attempt = 1; ; $attempt++) {
+              try {
+                Invoke-WebRequest -Uri $uri -OutFile $archive -TimeoutSec 300
+                break
+              } catch {
+                if ($attempt -ge 3) { throw }
+                $wait = 15 * [math]::Pow(2, $attempt - 1)
+                Write-Output "::warning::Downloading $($package.Id) failed (attempt $attempt of 3): $($_.Exception.Message); trying again in $wait s"
+                Start-Sleep -Seconds $wait
+              }
+            }
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
             if ($hash -ne $package.Sha256) {
               throw "$($package.Id) $($package.Version) has SHA-256 $hash, not $($package.Sha256)"
@@ -435,7 +527,7 @@ jobs:
       # The UI's output from each start, and the crash directory of one that died starting.
       - name: Keep the UI's output and crash logs
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-windows-${{ matrix.arch }}-ui
           path: ${{ runner.temp }}/openweir-ui/
@@ -455,7 +547,7 @@ jobs:
           cat "$INSTALLER.sha256"
           ls -l
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-windows-${{ matrix.arch }}
           path: build/release/
@@ -464,7 +556,7 @@ jobs:
           retention-days: 30
 
       - name: Retain Windows crash symbols
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-windows-${{ matrix.arch }}-symbols-${{ github.sha }}
           path: |
@@ -473,33 +565,29 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  # The GitHub Release of a v* tag, with exactly the assets of docs/release.md §1. It stays a
+  # The GitHub Release v<version>, with exactly the assets of docs/release.md §1. It stays a
   # draft: the updater asks GitHub for the latest published release, which skips drafts, so
   # nothing reaches installed copies until a person has downloaded the installers from the
   # draft, tried them and written the notes, then publishes it. In the release environment
   # like the builds, so that only its reviewers' runs write to the repository's releases.
   release:
     name: Draft GitHub Release
-    needs: [macos, windows]
-    if: github.ref_type == 'tag'
+    needs: [qualify, macos, windows]
     runs-on: ubuntu-latest
     environment: release
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - name: Version
         id: version
+        env:
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
         run: |
-          version="$(python3 -c \
-            'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in pyproject.toml"
-            exit 1
-          fi
+          version="$RELEASE_VERSION"
           # The updater reads only X.Y.Z tags (docs/release.md §2).
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Version $version is not X.Y.Z"
@@ -512,15 +600,15 @@ jobs:
             echo "installer_arm64=OpenWeir-$version-windows-arm64-setup.exe"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-macos-universal
           path: build/artifacts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-windows-x64
           path: build/artifacts
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: openweir-${{ steps.version.outputs.version }}-windows-arm64
           path: build/artifacts
@@ -559,13 +647,37 @@ jobs:
           DMG: ${{ steps.version.outputs.dmg }}
           INSTALLER: ${{ steps.version.outputs.installer }}
           INSTALLER_ARM64: ${{ steps.version.outputs.installer_arm64 }}
+          GOOGLE_DRIVE: ${{ needs.macos.outputs.google_drive == 'true' && needs.windows.outputs.google_drive == 'true' }}
         run: |
           sed "s/{{version}}/$VERSION/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
           if grep -q "{{" "$RUNNER_TEMP/notes.md"; then
             echo "::error::.github/release-notes.md has a placeholder other than {{version}}"
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+          # Whoever writes the notes sees this first; as a comment it never shows on the page.
+          if [[ "$GOOGLE_DRIVE" != true ]]; then
+            echo "::warning::These installers have no Google Drive backup: the release environment has no Google OAuth client"
+            echo "### These installers have no Google Drive backup (no Google OAuth client in the release environment)" >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "<!-- NO GOOGLE DRIVE BACKUP: these installers were built without the Google OAuth client (docs/maintenance.md §2.8). Add OPENWEIR_GOOGLE_CLIENT_ID and OPENWEIR_GOOGLE_CLIENT_SECRET to the release environment and re-run the CI run, or publish without it and delete this comment. -->"
+              echo
+              cat "$RUNNER_TEMP/notes.md"
+            } > "$RUNNER_TEMP/notes-flagged.md"
+            mv "$RUNNER_TEMP/notes-flagged.md" "$RUNNER_TEMP/notes.md"
+          fi
+          # Approval may come long after the run started. Draft only while this commit is still
+          # main's tip: a later push's own run drafts that one, and this one must not replace it.
+          main=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "::warning::main has moved on to ${main:0:7}; its own run drafts the release, so ${GITHUB_SHA:0:7} gets no draft"
+            echo "main moved on to \`$main\` while this run waited; no draft." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A draft of this version from an earlier main push is superseded by this one.
+          if [[ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
+            gh release delete "v$VERSION" --yes
+          fi
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
             --title "OpenWeir $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
             "build/release/$DMG" "build/release/$INSTALLER" "build/release/$INSTALLER_ARM64" \
             build/release/SHA256SUMS

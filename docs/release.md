@@ -23,7 +23,7 @@ Windows 安装器采用自定义 Win32 界面（D39），由 MSVC 编译为 NSIS
 
 | 项目 | 约定 |
 | --- | --- |
-| 标签 | `v<版本>`，版本即 `pyproject.toml` 的 `version`，形如 `1.0.0`（三段数字）。预发布和草稿不提供给更新 |
+| 标签 | `v<版本>`，版本由 `scripts/next_version.py` 从 git 算出（最新的稳定 `vX.Y.Z` 标签加其后的约定式提交：`!` 或 `BREAKING CHANGE:` 升主版本，`feat` 升次版本，其余升修订号；还没有稳定标签时，即第一个正式版之前，取 `pyproject.toml` 里的版本 0.1.0；浅克隆里找不到标签时报错，不回退），CI 构建前写入 `pyproject.toml`，形如 `1.0.0`（三段数字）。预发布和草稿不提供给更新 |
 | 标题与说明 | `OpenWeir <版本>`；说明取自 `.github/release-notes.md`，`{{version}}` 换成版本；说明先英文后中文，两段的"更新内容"都在草稿里手写 |
 | macOS 安装包 | `OpenWeir-<版本>-macos-universal.dmg`：由 `scripts/build_dmg.py` 制作，挂载后是一个固定的窗口，左边 `OpenWeir.app`、右边“应用程序”的快捷方式（apple/README.md 的“磁盘映像”）；磁盘映像用 Developer ID（Team 为 `OPENWEIR_APPLE_TEAM_ID`）签名、公证并 staple |
 | Windows 安装包 | `OpenWeir-<版本>-windows-x64-setup.exe`：NSIS 安装器（architecture.md 第 9 节）。安装器、卸载器和装进去的程序用 Azure Artifact Signing 做 Authenticode 签名并加时间戳，签名者是 `OpenWeir`（D42）；更新时核对校验和与签名者（第 3 节第 4 步）。1.0.0 不签名（D29） |
@@ -36,14 +36,23 @@ Release 上有三个安装包和 SHA256SUMS，共四个文件（1.0.0 另有源�
 
 ### 1.1 发布工作流
 
-`.github/workflows/release.yml` 在推送 `v*` 标签时运行（预览版的 `v*-preview.*` 除外，见 1.2；也可以手动运行，但只有标签才创建 Release）。每个 job 都在
-`release` Environment 里，由它的审批人批准后才开始：先批准 macOS 和两个 Windows 架构的构建 job，它们成功后再批准创建 Release 的 job。
+不用手动打标签，也不用单独触发：推送到 `main` 后，CI（`ci.yml`）全部检查通过，最后的 `release` job 调用
+`.github/workflows/release.yml`（`workflow_call`，所以跑的是这个提交里的工作流文件）。版本只算一次：CI 的 `changes` job
+（完整历史）运行 `scripts/next_version.py`，把结果作为输入 `version` 交给 `release.yml`（和 `prerelease.yml`），CI 自己
+构建安装包的 job 也用它；各构建 job 用 `next_version.py --set` 把它写进 `pyproject.toml`，不再各自读 git。
+`release.yml` 先由 **qualify** job 核对这个版本：这个提交已不是 `main` 的最新提交、这个版本已经发布过，就什么也不做；
+版本比已发布的旧则失败。
+之后的 job 都在 `release` Environment 里，由它的审批人批准后才开始：先批准 macOS 和两个 Windows 架构的构建 job，它们成功后再批准创建 Release 的 job。
+`main` 的每次 CI 运行各占一个并发组，不排队、不被取消：等待审批的发布不会挡住之后推送到 `main` 的 CI；晚批准的旧运行
+在建草稿前发现 `main` 已经前进，就不建草稿（见下面第 2 步）。
 
 1. **macOS universal** 和 **Windows x64 / ARM64** 三个构建任务分别构建、签名、公证（macOS）安装包，Windows 的安装包还在
    runner 上装一遍、升级、卸载（architecture.md 第 10 节）。产物连同各自的 `.sha256` 存为 workflow artifact。各构建任务都把 Environment
    的机密 `OPENWEIR_GOOGLE_CLIENT_ID`、`OPENWEIR_GOOGLE_CLIENT_SECRET` 交给构建脚本，打包进 Google Drive 备份用的 OAuth
-   客户端（storage.md 第 4 节）；没有这两个机密时给出警告，照常构建，安装包里没有 Google Drive 备份。客户端在 Google
-   Cloud 里的设置见 [maintenance.md](maintenance.md) 2.8 节。
+   客户端（storage.md 第 4 节）；没有这两个机密时照常构建，安装包里没有 Google Drive 备份。这个功能是可选的（storage.md
+   第 4 节，usage.md），所以不让发布失败，但要让人看到：各构建 job 给出警告并写进运行摘要，release job 在草稿说明的
+   最前面加一行 HTML 注释（`NO GOOGLE DRIVE BACKUP: …`），写说明的人会看到，发布前删掉；忘了删，页面上也不显示。
+   客户端在 Google Cloud 里的设置见 [maintenance.md](maintenance.md) 2.8 节。
 
    Windows 的签名（D42）：job 有 `id-token: write`，构建完安装目录后由 `azure/login` 用 GitHub 的 OIDC 令牌以托管标识
    `id-openweir-release` 登录 Azure。它的联合凭据只认这个仓库的 `release` 环境；它只在证书配置文件上有
@@ -52,12 +61,18 @@ Release 上有三个安装包和 SHA256SUMS，共四个文件（1.0.0 另有源�
    `ARTIFACT_SIGNING_ACCOUNT`、`ARTIFACT_SIGNING_PROFILE`；`AZURE_SUBSCRIPTION_ID` 不用。签名由 `package/windows/sign.ps1`
    调用 signtool 和 Artifact Signing 的 dlib 完成，时间戳来自 `http://timestamp.acs.microsoft.com`；签什么、怎么核对见
    architecture.md 第 10 节。签名失败、核对不过，job 就失败，不会产出未签名的安装包。
-2. **release** job（只对标签运行，`contents: write`）：
-   - 确认标签是 `v<pyproject.toml 的版本>`，版本是三段数字（界面只认这种，第 2 节）；
+
+   外部服务偶尔失败，所以这几步各试至多 3 次、间隔逐次加倍：macOS 的公证（`scripts/notarize.py`：没拿到结论时，有
+   提交 ID 就接着等这次提交，没有就重新提交；`Invalid`、`Rejected` 是结论，不再重试）和 staple；Windows 每批文件的
+   signtool 签名（连 Artifact Signing 和时间戳服务器，`package/windows/sign.ps1`）和两个 NuGet 包的下载（下载后仍核对
+   SHA-256）。macOS job 的超时因此是 240 分钟。
+2. **release** job（`contents: write`）：
+   - 取 qualify 输出的版本，确认是三段数字（界面只认这种，第 2 节）；
    - 取回三个安装包 artifact，用构建 job 写的 `.sha256` 核对三个安装包；`.sha256` 文件不上传；
    - 用 `sha256sum` 为三个安装包写 `SHA256SUMS`；
-   - `gh release create --draft --verify-tag` 创建**草稿**，上传这四个文件。同一个标签已有 Release 时这一步失败，要先
-     删掉旧的草稿再重新运行。
+   - 再查一次 `main` 的最新提交：已不是这个提交（审批来得晚，期间又有推送）就给出警告、不建草稿，由新提交的运行去建；
+   - `gh release create v<版本> --draft --target <提交>` 创建**草稿**，上传这四个文件；同一版本之前 main 推送留下的草稿先删掉。
+     有人发布草稿时 GitHub 才在该提交上创建 `v<版本>` 标签。
 
    `tests/test_release_workflow.py` 核对这几步：上传的正是界面要找的三个安装包和 `SHA256SUMS`，没有源代码包；发布说明
    和 NOTICES 写着第 5 节的源代码位置。
@@ -72,20 +87,24 @@ GitHub 把正文里的换行原样显示，所以模板的段落不折行；除 
 
 ### 1.2 分支与预览版
 
-日常开发提交到 `develop`，准备发布的代码合并到 `main`，在 `main` 上打 `v*` 标签发正式版（1.1）。
+日常开发提交到 `develop`，准备发布的代码合并到 `main`，推送 `main` 即发正式版草稿（1.1）。
 
-`develop` 上的 CI 通过后，`.github/workflows/prerelease.yml` 把这次 CI 构建的未签名安装包发成 GitHub 预发布版本：tag 为
+推送 `develop` 后 CI 全部通过，最后的 `preview` job 调用 `.github/workflows/prerelease.yml`（`workflow_call`），把这次 CI 构建的未签名安装包发成 GitHub 预发布版本：tag 为
 `v<版本>-preview.<n>`（同一版本从 1 起编号，标题即 tag），附件是 `OpenWeir-<版本>-preview.<n>-macos-universal-unsigned.dmg`、
 `OpenWeir-<版本>-preview.<n>-windows-<x64|arm64>-unsigned-setup.exe` 和 `SHA256SUMS`。测试人员从 Releases 页面下载，不必进
 Actions 找构建产物。
 
 - develop 与 main 指向同一提交时（例如刚发布正式版），develop 的 CI 不跑任何检查，也不发预览版，由 main 那次运行覆盖。
-- 只保留最新的一个预览版：发布新的之后，之前的连同 tag 一起删除。只改文档、CI 没有构建安装包时不发布。
-- 较新的提交会取消还在进行的 CI 和预览发布（main 的 CI 除外），每次发布预览版后删除已取消的运行记录。
-- 正式版发布后，`remove-previews.yml` 删除同一版本的全部预览版及其 tag。
+- 只保留最新的一个预览版：发布新的之后，之前的连同 tag 一起删除。所以预览版总是三个安装包齐全：推送到 develop 时，
+  只要构建一个安装包就构建全部三个（`scripts/ci_changes.py`，例如只改了 macOS 的代码也构建 Windows 的两个）；万一缺了
+  哪个，这次不发布，之前的预览版保留。只改文档、CI 没有构建安装包时不发布。CI 的安装包 artifact 保留 7 天，重跑预览发布
+  的 job 时还取得到。
+- 较新的提交会取消还在进行的 CI 和预览发布（main 的 CI 除外），每次发布预览版后删除 develop 上已取消的 CI 运行记录（只删
+  `ci.yml` 在 develop 上的，别的分支和工作流的不动）。
+- 正式版发布后，`remove-previews.yml` 删除同一版本的全部预览版及其 tag；`main` 的 CI 最后也调用它补删遗漏的。
+- `develop` 的版本已正式发布（main 合并回来）时不发预览版。
 - 检查更新只读 `releases/latest`，GitHub 不把预发布版本算作 latest，所以预览版不会被当作更新推送（第 2 节）。
-- `release.yml` 的 tag 触发排除 `v*-preview.*`；而且 `GITHUB_TOKEN` 创建的 tag 本来就不会触发其他工作流。
-- `workflow_run` 只认默认分支（`main`）上的工作流文件，所以 `prerelease.yml` 在 `main` 上也要有。
+- 发布不用 `workflow_run` 或 tag 推送触发：`workflow_run` 总是跑默认分支上的工作流文件，而 `workflow_call` 跑的是这次提交的。
 - 预览版不签名，签名和公证只在正式版（1.1）里做，所以预览版不需要任何证书或签名用的变量。Windows 安装时 SmartScreen 提示未知发布者；macOS 版可以打开界面，但系统扩展需要 Developer ID 签名与公证才能激活，
   所以连不上。发布说明里写明这两点。
 

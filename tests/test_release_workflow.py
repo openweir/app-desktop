@@ -79,6 +79,40 @@ def test_the_release_job_builds_no_source_archive() -> None:
     assert used <= set(outputs("1.2.3"))
 
 
+def test_only_mains_tip_is_drafted() -> None:
+    # Approved late, an older run finds main moved on and leaves the newer run's draft alone.
+    run = step("Create the draft")["run"]
+    check = run.index('"$main" != "$GITHUB_SHA"')
+    assert run.index("git/ref/heads/main") < check < run.index("gh release delete")
+    assert check < run.index("gh release create")
+
+
+def test_a_release_awaiting_approval_holds_back_no_later_main_run() -> None:
+    ci = yaml.load((WORKFLOW.parent / "ci.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    group = ci["concurrency"]["group"]
+    # Each main run is a group of its own; other refs share one per ref.
+    assert "github.ref == 'refs/heads/main'" in group
+    assert "github.run_id" in group
+    assert ci["concurrency"]["cancel-in-progress"] == "${{ github.ref != 'refs/heads/main' }}"
+
+
+def test_a_release_without_google_drive_says_so_in_the_draft() -> None:
+    # Google Drive backup is optional (docs/storage.md §4), so its absence warns: in each build
+    # job's summary, and at the top of the draft's notes, from what the builds bundled.
+    workflow = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    for name in ("macos", "windows"):
+        job = workflow["jobs"][name]
+        assert job["outputs"]["google_drive"] == "${{ steps.google.outputs.bundled }}"
+        (google,) = [s for s in job["steps"] if s.get("id") == "google"]
+        assert "GITHUB_STEP_SUMMARY" in google["run"]
+        assert "exit 1" not in google["run"]
+    create = step("Create the draft")
+    assert "needs.macos.outputs.google_drive" in create["env"]["GOOGLE_DRIVE"]
+    assert "needs.windows.outputs.google_drive" in create["env"]["GOOGLE_DRIVE"]
+    run = create["run"]
+    assert run.index("NO GOOGLE DRIVE BACKUP") < run.index("gh release create")
+
+
 def test_the_notes_say_where_the_source_is() -> None:
     notes = NOTES.read_text(encoding="utf-8")
     assert set(re.findall(r"\{\{\w*\}\}", notes)) == {"{{version}}"}

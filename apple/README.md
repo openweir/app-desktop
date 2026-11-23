@@ -17,7 +17,8 @@ Xcode 工程由 XcodeGen 从 `project.yml` 生成，包含两个 target（docs/a
 构建时校验本地化资源；系统授权提示按 [维护清单](../docs/maintenance.md) 验收（D36）。
 
 provider 初始化时即为 Go 注册本地崩溃日志，保存到扩展自己的 `OpenWeir/core/crashes`；未配置的 TUN 在连续两分钟
-没有界面消息后终止，避免 UI 崩溃后遗留空隧道，批量解析期间的消息会刷新预算。系统身份的容器及原生系统报告由管理员提取，不假定它与用户 App Group 相同，
+没有配置消息（`InspectSource`、`Validate`、`Start`）后终止，避免 UI 崩溃后遗留空隧道，批量解析期间的这些消息会刷新
+预算；状态查询和拉取不算，否则重新打开的界面每秒查询状态，空隧道就一直留着。系统身份的容器及原生系统报告由管理员提取，不假定它与用户 App Group 相同，
 也不为读日志启动隧道。管理库、扩展与 Nuitka UI 的 dSYM 按 UUID 校验并独立保留，见 D37 与维护文档。
 
 ## 工程结构
@@ -65,7 +66,7 @@ Developer ID 证书签名并校验。脚本依次：
 
 1. 用 `scripts/fetch_geodata.py` 取得钉住的 `GeoSite.dat`、`GeoIP.dat`、`geoip.metadb`、`ASN.mmdb`（缓存在 `build/geodata/`），
    `project.yml` 把它们放进扩展的 `Contents/Resources`（见“GEO 数据”）；
-2. 把 `src/core/apple` 分别编成 arm64 和 amd64 的 C archive，各链接同架构 Cronet，再合并为通用 archive（`GOPROXY=https://goproxy.cn,direct`），`-ldflags -X` 把版本号写进
+2. 把 `src/core/apple` 分别编成 arm64 和 amd64 的 C archive，各链接同架构 Cronet，再合并为通用 archive（构建前先取齐所需的 Go 模块，失败重试；没设 `GOPROXY` 的本机用 `https://goproxy.cn,direct`，CI 用 Go 默认的代理，见 `scripts/gomod.py`），`-ldflags -X` 把版本号写进
    `product.Version`（`GetInfo` 的服务版本），连同 cgo 生成的 `libopenweir.h` 和一份 module map 包成
    `OpenWeirCore.xcframework`。module map 把模块命名为 `OpenWeirCore`，并自动链接 Go 的 `net` 包要用的 `libresolv`；
 3. 用 XcodeGen 生成工程，`xcodebuild` 构建 Release。扩展的可执行文件在签名前由 Xcode 做 `strip -x`
@@ -124,11 +125,11 @@ Developer ID 证书签名并校验。脚本依次：
 ## 组装 OpenWeir.app
 
 ```bash
-uv run --with nuitka==4.2.2 python scripts/build_app.py
+uv run --group build python scripts/build_app.py
 ```
 
 ```bash
-uv run --with nuitka==4.2.2 python scripts/build_app.py --unsigned
+uv run --group build python scripts/build_app.py --unsigned
 ```
 
 脚本先按 `build_apple.py` 的步骤构建原生部分（带签名，或 `--unsigned` 时不签名），再：
@@ -165,11 +166,11 @@ uv run --with nuitka==4.2.2 python scripts/build_app.py --unsigned
 ## 磁盘映像
 
 ```bash
-uv run --no-project --with dmgbuild==1.6.7 python scripts/build_dmg.py \
+uv run --group build python scripts/build_dmg.py \
   build/app/OpenWeir.app build/release/OpenWeir-<版本>-macos-universal.dmg
 ```
 
-`scripts/build_dmg.py` 用 dmgbuild 1.6.7 把构建好的 `OpenWeir.app`（签名的或 `--unsigned` 的都行）做成磁盘映像：
+`scripts/build_dmg.py` 用 dmgbuild 1.6.7（`pyproject.toml` 的 `build` 依赖组，只在 macOS 上装）把构建好的 `OpenWeir.app`（签名的或 `--unsigned` 的都行）做成磁盘映像：
 
 - 卷名 OpenWeir，卷图标是 `package/icons/openweir.icns`（`scripts/gen_icons.py`）；
 - 挂载后打开一个固定的 Finder 窗口，600 × 360 点，不显示工具栏、侧边栏和状态栏，128 点的大图标：左边 OpenWeir.app，
@@ -188,22 +189,24 @@ app 做一次映像。改了布局后运行 `uv run python scripts/gen_dmg_backg
 
 ## 发布工作流
 
-`.github/workflows/release.yml` 由 `v*` 标签和手动触发（`workflow_dispatch`），job 使用 `release`
-Environment，Ember-Moth 批准后才拿到机密。标签必须是 `v<pyproject.toml 的版本>`。步骤：
+`.github/workflows/release.yml` 由 CI 在 `main` 的推送全部检查通过后调用（`workflow_call`，docs/release.md §1.1），
+job 使用 `release` Environment，Ember-Moth 批准后才拿到机密。版本由 CI 从 git 算出（`scripts/next_version.py`），
+构建前写进 `pyproject.toml`。步骤：
 
 1. 建临时钥匙串，导入证书和签发它的 Developer ID G2 中间证书（`apple/certificates/DeveloperIDG2CA.cer`，不依赖
    runner 镜像带不带它），核对 `MACOS_CERTIFICATE_NAME` 属于 `OPENWEIR_APPLE_TEAM_ID`，且是有效的身份；找不到时列出钥匙串里
    每个身份和它无效的原因；两份描述文件
    装进 `~/Library/Developer/Xcode/UserData/Provisioning Profiles`，Xcode 和 `build_apple.py` 按名称找；
 2. `scripts/build_app.py` 构建、签名、校验；
-3. 用 `notarytool`（App Store Connect API Key）公证 app 并 staple，`spctl` 评估；
+3. 用 `notarytool`（App Store Connect API Key）公证 app 并 staple（`scripts/notarize.py`，失败时重试），`spctl` 评估；
 4. `scripts/build_dmg.py` 做 `OpenWeir-<版本>-macos-universal.dmg`（见“磁盘映像”），签名、公证、staple，生成
    `OpenWeir-<版本>-macos-universal.dmg.sha256`；
 5. 两个文件作为 workflow artifact `openweir-<版本>-macos-universal` 上传，保留 30 天；
 6. 无论成败都删除钥匙串、描述文件和 API Key。
 
-公证由 `scripts/notarize.py` 完成，它只在 GitHub Actions 里运行。对 `v*` 标签，工作流最后的 release job 把两个平台的
-安装包放进一个草稿 GitHub Release（docs/release.md §1.1）；发布的步骤见 docs/maintenance.md 第 4 节。
+公证由 `scripts/notarize.py` 完成，它只在 GitHub Actions 里运行：没拿到结论时接着等或重新提交，staple 也重试，各至多
+3 次。工作流最后的 release job 把两个平台的安装包放进一个草稿 GitHub Release（docs/release.md §1.1）；发布的步骤见
+docs/maintenance.md 第 4 节。
 
 ## GEO 数据
 
@@ -287,14 +290,20 @@ mihomo home 在扩展容器的 `Application Support/OpenWeir/core`，`startTunne
 
 `src/openweir/host/extension.py` 的 `MacExtensionHost` 是 macOS 正式版的宿主：`ManagerLibrary` 经 ctypes 绑定
 `OpenWeirManager.dylib`，每个 Request 用一次 `openweir_manager_send` 发给扩展，请求和响应的映射沿用
-`ServiceHost`。阻塞调用各在一个 daemon 线程里执行：NetworkExtension 在主队列上完成回调，app 退出时没人处理
-主队列，进行中的调用要等到超时，daemon 线程不会拖住退出。
+`ServiceHost`。阻塞调用在 `host/workers.py` 的 daemon 工作线程上执行：NetworkExtension 在主队列上完成回调，
+app 退出时没人处理主队列，进行中的调用要等到超时，daemon 线程不会拖住退出。线程启动后常驻、接着做下一个调用，
+不为每条 provider message 新开线程；最多 8 个同时执行，慢的调用（`Start`、测速）不挡住状态查询，再多的排队，
+排队期间调用者已放弃的不再执行。
 
 - **启动**：本次运行第一次连接时 `activate`（要用户批准时报 `extension_needs_approval`，需要重启时报
   `extension_needs_reboot`），再 `start`（`include_all_networks` 取自 `RunOptions.include_all_networks`，即设置页的
   "包含所有网络"），然后 `send(Start)`；内核拒绝配置时把隧道停掉，不让流量进入没有内核的
   隧道。有断开时存下的未读订阅时，`prepare_start` 先做 `activate` 和 `start`，界面读完这些订阅（`InspectSource`、
-  `Validate`）再发 `Start`（D27，ui.md 第 3 节）；其间流量停在没有配置的隧道里。**停止**：`stop`，扩展 detach 时停止内核。关闭宿主不动隧道。
+  `Validate`）再发 `Start`（D27，ui.md 第 3 节）；其间流量停在没有配置的隧道里。`Start` 失败、超时或被取消时，
+  另用一份 `STOP_TIMEOUT_S` 的预算停掉隧道，再报原来的错误。**停止**：`stop`，扩展 detach 时停止内核。关闭宿主不动隧道。
+- **遗留的空隧道**：扩展回答内核停止或失败、隧道却连着，而本进程既不在 `prepare_start` 与 `Start` 之间、也没有
+  启停在进行时，`get_status` 在启停锁里再确认一次，然后停掉隧道，报告隧道的状态。这是上一个界面在两步之间退出、
+  或失败后没能停掉的隧道：它吞掉所有流量，状态却是"未连接"，退出时也不会去断开。
 - **隧道未连接**（`NOT_CONNECTED`、`NOT_CONFIGURED`，或扩展回答没有 attach）：`get_status` 按隧道状态报
   stopped / starting / stopping，`get_info` 用 Info.plist 里的内核版本，列表和轮询返回空，GEO 分类用安装包的清单，
   其余需要内核的方法报 `not_running`；订阅随扩展一起消失，之后重新订阅。`core_available` 在扩展回答后为真，

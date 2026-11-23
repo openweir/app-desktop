@@ -12,11 +12,13 @@ import stat
 import struct
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from packaging.requirements import Requirement
 
 from openweir.desktop.links import SCHEMES
 from scripts import build_installer_ui, build_windows
@@ -106,9 +108,35 @@ def test_the_dependency_plugin_is_written_for_the_builds_nuitka() -> None:
     source = build_windows.PEFILE_PLUGIN.read_text(encoding="utf-8")
     (version,) = re.findall(r'^NUITKA_VERSION = "([^"]+)"$', source, re.MULTILINE)
     assert version == build_windows.build_app.NUITKA_VERSION
+
+
+def test_the_build_tools_are_locked_at_the_versions_the_scripts_check() -> None:
+    root = build_windows.ROOT
+    group = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))["dependency-groups"]
+    pins = {
+        requirement.name: str(requirement.specifier)
+        for requirement in map(Requirement, group["build"])
+    }
+    source = (root / "scripts" / "build_dmg.py").read_text("utf-8")
+    (dmgbuild,) = re.findall(r'^DMGBUILD_VERSION = "([^"]+)"', source, re.MULTILINE)
+    assert pins == {
+        "nuitka": f"=={build_windows.build_app.NUITKA_VERSION}",
+        "dmgbuild": f"=={dmgbuild}",
+    }
+    locked = {
+        package["name"]: package["version"]
+        for package in tomllib.loads((root / "uv.lock").read_text("utf-8"))["package"]
+    }
+    assert locked["nuitka"] == build_windows.build_app.NUITKA_VERSION
+    assert locked["dmgbuild"] == dmgbuild
+    # The workflows install them from the lock, never with uv run --with.
     for name in ("ci.yml", "release.yml"):
-        workflow = (build_windows.ROOT / ".github" / "workflows" / name).read_text("utf-8")
-        assert set(re.findall(r"--with nuitka==(\S+)", workflow)) == {version}
+        workflow = (root / ".github" / "workflows" / name).read_text("utf-8")
+        assert not re.findall(r"--with (?:nuitka|dmgbuild)", workflow)
+        builds = re.findall(r"uv run [^\n]*scripts/build_(?:app|dmg|windows)\.py[^\n]*", workflow)
+        assert builds
+        for command in builds:
+            assert "--group build" in command or "--installer-only" in command, command
 
 
 @pytest.mark.parametrize("arch", ["x64", "arm64"])
@@ -348,11 +376,19 @@ def test_a_signed_release_links_the_service_with_signed_release(
     monkeypatch.setattr(
         build_windows.build_apple, "_run", lambda command, **_: commands.append(command)
     )
+    downloads: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        build_windows.gomod,
+        "download",
+        lambda package, tags, env: downloads.append((package, tags)),
+    )
     # As the release environment sets them (D47).
     signing = {"windowsSigner": "OpenWeir Ltd", "windowsSignerEku": "1.3.6.1.4.1.311.97.1"}
     data = {**build_windows.PRODUCT, "signing": {**build_windows.PRODUCT["signing"], **signing}}
     monkeypatch.setattr(build_windows, "PRODUCT", data)
     build_windows.build_service("1.2.3", "x64", signed)
+    # The modules are fetched, with retries, before the build (scripts/gomod.py).
+    assert downloads == [("./service", build_windows.GO_TAGS)]
     (ldflags,) = [str(part) for part in commands[0] if str(part).startswith("-ldflags=")]
     assert f"-X {build_windows.build_apple.GO_VERSION_VARIABLE}=1.2.3" in ldflags
     assert (f"-X {build_windows.SIGNED_RELEASE_VARIABLE}=true" in ldflags) is signed
@@ -494,6 +530,17 @@ SIGN = (
 )
 
 
+# The release environment names the signer (D49); the checks below need one to compare with.
+TEST_SIGNER = {
+    "OPENWEIR_WINDOWS_SIGNER": "OpenWeir",
+    "OPENWEIR_WINDOWS_SIGNER_EKU": "1.3.6.1.4.1.311.97.1.0",
+}
+
+
+def _signing_env(env: dict[str, str] | None = None) -> dict[str, str]:
+    return {**(os.environ if env is None else env), **TEST_SIGNER}
+
+
 def _sign_script(*arguments: str, env: dict[str, str] | None = None) -> tuple[int, str]:
     done = subprocess.run(
         [*SIGN, *arguments],
@@ -501,7 +548,7 @@ def _sign_script(*arguments: str, env: dict[str, str] | None = None) -> tuple[in
         text=True,
         check=False,
         timeout=120,
-        env=env,
+        env=_signing_env(env),
     )
     return done.returncode, done.stdout + done.stderr
 
@@ -552,6 +599,7 @@ def test_sign_script_checks_each_file_a_windows_powershell_script_names(tmp_path
         text=True,
         check=False,
         timeout=120,
+        env=_signing_env(),
     )
     output = done.stdout + done.stderr
     assert done.returncode == 1, output
@@ -574,6 +622,25 @@ def test_sign_script_needs_the_release_signing_setup(tmp_path: Path) -> None:
     status, output = _sign_script("-Directory", str(tmp_path), env=environment)
     assert status != 0
     assert "has no openweir-service.exe" in output
+
+
+@ON_WINDOWS
+def test_sign_script_needs_the_signer_from_the_release_environment(tmp_path: Path) -> None:
+    program = tmp_path / "OpenWeir.exe"
+    program.write_bytes(_pe(build_windows.PE_MACHINE_AMD64))
+    environment = {key: value for key, value in os.environ.items() if key not in TEST_SIGNER}
+    done = subprocess.run(
+        [*SIGN, "-Check", str(program)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        env=environment,
+    )
+    assert done.returncode != 0
+    assert (
+        "Set OPENWEIR_WINDOWS_SIGNER and OPENWEIR_WINDOWS_SIGNER_EKU" in done.stdout + done.stderr
+    )
 
 
 def _workflow(name: str) -> dict[str, Any]:
@@ -605,9 +672,13 @@ def test_only_the_release_workflow_signs() -> None:
     assert "subscription-id" not in steps[login]["with"]
     (smoke,) = [run for run in runs if "smoke-test.ps1" in run]
     assert "-Signed" in smoke.split()
-    ci = (build_windows.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    # CI's own jobs never sign; only its release job, which calls release.yml, grants id-token.
+    ci = _workflow("ci.yml")["jobs"]
+    release = ci.pop("release")
+    assert release["uses"] == "./.github/workflows/release.yml"
+    text = yaml.safe_dump(ci)
     for signing in ("--sign", "-Signed", "id-token", "azure/login", "ARTIFACT_SIGNING"):
-        assert signing not in ci
+        assert signing not in text
 
 
 def test_a_signed_service_needs_the_release_signer(

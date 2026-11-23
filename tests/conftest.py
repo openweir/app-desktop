@@ -21,7 +21,12 @@ from tests.support.appearance import SystemColorScheme
 from tests.support.credentials import MemoryKeyring
 from tests.support.i18n import ui_language
 from tests.support.releases import offline_updater
-from tests.support.simulated import SimulatedFetcher, SimulatedHost, seed_profiles
+from tests.support.simulated import (
+    SimulatedFetcher,
+    SimulatedHost,
+    seed_long_plan,
+    seed_profiles,
+)
 from tests.support.window import Loaded
 
 # The end-to-end tests talk to the development service over a Unix socket.
@@ -66,19 +71,29 @@ def takeover(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.fixture
+def long_names() -> bool:
+    """Whether the window names everything at length (scripts/preview.py --long-names); a
+    module overrides this fixture to say so."""
+    return False
+
+
+@pytest.fixture
 def loaded(
     request: pytest.FixtureRequest,
     qtbot: QtBot,
     tmp_path: Path,
     appearance: Appearance,
     takeover: str,
+    long_names: bool,
 ) -> Iterator[Loaded]:
     """The main window in Chinese, or in the language given by indirect parametrization."""
     store = ProfileStore(tmp_path)
-    seed_profiles(store, time.time())
+    seed_profiles(store, time.time(), long_names=long_names)
+    if long_names:
+        seed_long_plan(store)
     with ui_language(getattr(request, "param", "zh")):
         view_models = compose(
-            SimulatedHost(takeover=takeover),
+            SimulatedHost(takeover=takeover, long_names=long_names),
             store,
             SimulatedFetcher(),
             appearance=appearance,
@@ -117,3 +132,36 @@ def screen_reader(qapp: QCoreApplication) -> Iterator[None]:
         yield
     finally:
         QAccessible.setActive(False)
+
+
+# How much of a failure's report an annotation keeps: the end, where the assertion is.
+ANNOTATION_TAIL = 3000
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """On GitHub Actions each failure also becomes an error annotation, which the run's page
+    shows to anyone, without the logs that need a signed-in account."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    for report in [
+        *terminalreporter.stats.get("failed", []),
+        *terminalreporter.stats.get("error", []),
+    ]:
+        nodeid = str(getattr(report, "nodeid", ""))
+        location = getattr(report, "location", None)
+        path, line = (
+            (location[0], (location[1] or 0) + 1) if location else (nodeid.split("::")[0], 1)
+        )
+        text = str(getattr(report, "longreprtext", ""))[-ANNOTATION_TAIL:]
+        terminalreporter.write_line(
+            f"::error file={_annotation_property(path)},line={line},"
+            f"title={_annotation_property(nodeid)}::{_annotation_data(text)}"
+        )
+
+
+def _annotation_data(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _annotation_property(text: str) -> str:
+    return _annotation_data(text).replace(":", "%3A").replace(",", "%2C")

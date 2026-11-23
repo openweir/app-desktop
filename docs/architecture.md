@@ -299,6 +299,9 @@ message Error    { string code = 1; string message = 2; bool retryable = 3; }
 | 测速、更新 provider、注册 WARP | 120 秒 | 110 秒 | 105 秒 |
 | VPN Gate 列表 | 75 秒 | 70 秒 | 65 秒 |
 
+`UploadGeo` 的宿主上限与配置校验相同：最后一块要读取、校验并解析最多 256 MiB 的文件。界面仍按普通查询给它
+15 秒，所以实际用到的是这 15 秒。
+
 UI 的预算包含建立连接、认领与重试、等待发送锁、发送和响应。发送前扣掉已用时间与响应余量，把剩余预算写入
 `timeout_ms`，同时写本机绝对截止时间 `deadline_unix_ms`，这样传输期间过期的请求也不会开始执行。宿主再扣掉最多
 5 秒（短请求为预算的五分之一）给内核，调用者只能缩短预算，不能扩展上限。两个字段都是可选补充，零值使用宿主默认
@@ -307,12 +310,16 @@ Windows 和开发服务上，一个 UI 进程的请求和订阅共用一条连�
 丢弃；还没写出的请求说明发送卡住，这时关闭连接，下一个请求重新连接。
 
 调用者断开时取消还在排队的操作；已进入内核的事务保留自身期限，在结束前始终占用执行槽。普通查询在期限后最多用
-宿主余量退出；不可安全中断的内核写操作超时立即把分发器标记为不可用，返回 `timeout`，后续请求得到
-`core_unresponsive`。生产宿主在短暂发送余量后以带诊断原因的致命错误退出：Windows 由 SCM 恢复服务，macOS 由系统
-回收扩展进程与隧道。不会释放执行槽后再并行启动另一个内核，也不会接受迟到的成功结果或把它写回持久化配置。
+宿主余量退出。串行队列里不改变状态的请求（`Validate`、`InspectSource`、`PreviewGroup`、`MatchRule`、
+`ConvertToPlan`、`ExportPlan`、`ListGeoCategories`、`GetGeoUpdate`）和过了期限就不再写入的 `UploadGeo` 迟到时，
+调用者照样在期限时得到 `timeout`，请求继续占着执行槽直到返回，结果丢弃；超出这个方法自己的宿主预算仍未返回才算
+卡死，不论调用者给的期限多短：解析不会因为调用者着急而变快，为一次读取回收宿主会连隧道一起断掉。不可安全中断的
+内核写操作超时立即把分发器标记为不可用，返回 `timeout`，后续请求得到 `core_unresponsive`。生产宿主在短暂发送
+余量后以带诊断原因的致命错误退出：Windows 由 SCM 恢复服务，macOS 由系统回收扩展进程与隧道。不会释放执行槽后再并行启动另一个内核，也不会接受迟到的成功结果或把它写回持久化配置。
 
 串行请求留给内核的时间不足 1 秒时直接返回 `timeout`，排队后剩余不足 1 秒的也不开始：UI 可能只剩几毫秒，
-这样的事务进入内核只会超时并回收宿主。`Stop` 这时也不保存意图。
+这样的事务进入内核只会超时并回收宿主。`Start`、`Reload` 和服务的自动恢复要应用整份配置（打开端口、TUN 和 DNS，
+加载可能要下载的 provider），门槛是 20 秒。`Stop` 时间不足时也不保存意图。
 
 显式 `Stop` 在等待内核前重新校验属主、保存 `was_running=false`，并使旧的 Start、Reload 和自动恢复失效；旧操作完成时
 直接停止内核，不把断开意图改回连接。Windows 服务在自己的状态锁下使旧操作失效，`Applied` 在同一把锁下检查；
@@ -344,6 +351,14 @@ Windows 的帧头为 12 字节，整数一律小端序：
 | length | u32 | 载荷长度。请求上限 16 MiB（配置可能很大），响应上限 8 MiB |
 
 服务端先校验帧头（magic、版本、类型、长度上限），再分配载荷缓冲区。macOS 上由扩展在解码前检查消息长度。
+响应的上限两种宿主都执行：分发器的回答编码后超过 8 MiB 时（如十万条内联规则的 `ListRules`、很大的 `ListGroups`、
+`ConvertToPlan` 或 `ExportPlan`），改为回答不可重试的 `response_too_large`。帧写不出去会关闭整条连接，连带同一连接上
+在途的请求和订阅，界面重连后再问还是一样。
+
+任何交互用户都能运行界面、连上以 SYSTEM 身份运行的服务，所以服务限制连接：同时最多 64 条（含还在校验的），每个
+用户最多 8 条，超出的直接断开。属主以外的调用者只能调用 `GetInfo` 和 `Claim`（5.4 节），它们只有几个字节；这样的
+调用者发来超过 4 KiB 的请求时，服务只读出开头的 64 字节取请求的 `id`，跳过其余部分，按它此刻得到的
+`not_claimed`、`owned_by_other_user` 或 `service_restarting` 作答，不把载荷读进内存，也不解码，连接照常可用。
 Windows 上 UI 断线后按退避间隔重连，并重新建立订阅。
 
 ### 4.3 方法表
@@ -450,13 +465,21 @@ Windows 上 UI 断线后按退避间隔重连，并重新建立订阅。
 | `invalid_config` | 配置无法解析，或被准入流水线拒绝；`message` 是 mihomo 的原始错误文本。拼装出错时以 `plan: ` 或 `subscription "名称": ` 开头 | 否 |
 | `not_running` | 需要运行中的内核 | 否 |
 | `already_running` | 内核已在运行时调用 `Start`（切换配置走 `Reload`） | 否 |
-| `apply_failed` | 配置已应用，但端口或 TUN 没有打开；原因在 mihomo 日志里 | 是 |
+| `apply_failed` | 配置没有生效：macOS 扩展没能把 TUN 交给 mihomo；`message` 是原因 | 是 |
+| `inbound_failed` | 端口或 TUN 没有打开：`Start`、`Reload` 前试开的新端口被占用，或应用后 mihomo 没能打开（原因只在它的日志里）。`message` 只列出它们，如 `mixed-port 9347, TUN`，由界面措辞。`Start` 时内核停在失败状态；`Reload` 试开失败时保留原来的配置，应用后才失败时其余部分照常生效 | 是 |
+| `system_proxy_failed` | Windows 服务没能写属主的系统代理，或没能写回他原来的设置（`SetSystemProxy`；`Stop` 时隧道已经断开） | 是 |
+| `started_without_system_proxy` | `Start` 或 `Reload` 已经生效，隧道在运行，但系统代理没能按 `RunOptions` 更改 | 是 |
+| `provider_update_failed` | mihomo 没能更新 provider；`message` 是它的原文 | 是 |
+| `mesh_login_failed` | 组网出站没有给出登录链接 | 是 |
+| `claim_failed` | 认领时服务没能记下新属主 | 是 |
+| `take_over_failed` | 接管时没能停下另一个用户的隧道，或没能记下新属主 | 是 |
 | `unknown_subscription` | 订阅不存在、已过期，或属于其他调用者 | 否 |
 | `too_many_subscriptions` | 同时存在的订阅超过上限 | 是 |
-| `operation_failed` | 内核操作失败，如测速超时、provider 更新失败 | 是 |
+| `operation_failed` | 其他内核操作失败，如测速超时、WARP 注册被拒；`message` 是原文，界面显示在「操作失败：」之后 | 是 |
 | `timeout` | 请求排队、传输或执行期限已到 | 是 |
 | `cancelled` | 排队请求被取消，或连接操作被后来的断开意图取代 | 是 |
 | `core_unresponsive` | 内核操作未在期限内结束，宿主正在回收，不能继续使用这个运行时 | 是 |
+| `response_too_large` | 回答编码后超过 8 MiB 的响应上限（4.2 节） | 否 |
 | `internal_error` | 无法编码响应 | 否 |
 
 ### 4.4 订阅
@@ -472,14 +495,16 @@ Windows 上 UI 断线后按退避间隔重连，并重新建立订阅。
 | --- | --- | --- | --- |
 | 日志 | 每条日志，按级别过滤（未指定时为 info） | 0.5 秒 | 1024 条 |
 | 流量 | 每秒一条：上下行速率与累计值 | 1 秒 | 600 条 |
-| 连接 | 每秒一份快照 | 1 秒 | 4 份（每份快照都取代前一份） |
+| 连接 | 每秒一份快照，最多 4 MiB | 1 秒 | 4 份（每份快照都取代前一份） |
 
 实现细节：
 
 - 订阅属于创建它的调用者（`peer.Identity.UserID`），其他调用者拉取或退订时得到 `unknown_subscription`。
   订阅 ID 是随机的 53 位整数。
 - 同时最多 64 个订阅。单次 `PollEvents` 最多返回 `max_events` 条（0 表示不限），事件累计超过 4 MiB 时
-  剩余的留到下一次，保证响应不超过 8 MiB 的帧上限。
+  剩余的留到下一次，保证响应不超过 8 MiB 的帧上限。一份连接快照总是整份返回，所以它自己也限制在 4 MiB：
+  连接多到装不下时（约三万条起），快照只带最早建立的那些，新建的略去，连接页的行和按行算的速率因此保持稳定。
+  `GetStatus` 的连接数不受影响。
 - 有订阅时才运行一个采样协程：每秒采一次流量和连接（多个订阅共享同一份样本），并清理过期订阅；
   有日志订阅时才订阅 mihomo 的日志。没有订阅时两者都不运行。
 - "连接断开即失效"靠分发器收到的 `ctx`：Windows 管道上它随连接结束而取消；macOS 的 provider message
@@ -534,11 +559,14 @@ UI 必须使用 Nuitka standalone 模式。onefile 模式会解压到 `%TEMP%` �
 - **一个进程只服务一个属主**：启动时读 `owner.json`，在属主的 home 里打开 engine；没有属主时不打开 engine，只回答
   `GetInfo` 和 `Claim`。认领换了属主时（包括第一次认领），服务写好新的 `owner.json`，回复 `service_restarting`，
   启动一个 `openweir-service.exe -restart` 辅助进程，然后退出；辅助进程等服务停下后再启动它，新进程打开新属主的
-  home。界面重连后再次认领（5.4 节）。
+  home。辅助进程没能启动时，服务以错误退出，由 SCM 的故障恢复重启它：安装器打开了 `failureflag`，服务以错误
+  退出也算故障，正常退出则不算。界面重连后再次认领（5.4 节）。
 - **持久化**：`Start`、`Reload` 生效后写 `profile.json` 并置 `was_running`；`Stop` 清除 `was_running`；
   `SetSystemProxy` 改写 `profile.json` 里的系统代理开关。写入失败只记日志，已经生效的请求照常成功。节点选择由
   mihomo 的 `store-selected` 存在 home 的 `cache.db` 里（3.3 节第 5 条）。
 - **恢复**：`was_running` 为真且仍是原来的 Windows 登录会话时才恢复，走与 `Start` 相同的流水线。
+  服务先监听管道，再像处理属主登录一样在后台恢复：内核启动最多用掉 `Start` 的整个预算，这期间界面照常连接；
+  这时的 `Stop` 立即保存断开意图，并在执行队列里取代这次恢复。
   `Start`、`Reload` 生效时记录 WTS 的 `LogonTime`；恢复时同时核对 SID、会话编号和登录时间。
   同一次登录中的服务重启、升级仍恢复，睡眠唤醒仍按 D34；重新登录或重启后不沿用旧连接意图。
   会话编号被复用、旧版本没有登录时间、查询登录时间失败时，都不能凭旧状态自动连接。
@@ -586,6 +614,9 @@ PID 来防止管道名被抢注。
    证书配置文件的。不检查吊销：那可能要联网，而且每条连接都要做。被拒的连接在 `service.log` 里记一行
    `rejected control client`，原因是 `pipe client signature: …` 或 `pipe client is signed by …`；
 5. 最后确认客户端进程仍在运行。
+
+谁都可以反复连接，所以这类日志限流：`rejected control client`、连接数超限的 `refused a control connection` 和
+读取出错的 `control connection closed`，同一类每分钟最多记一行，下一行的 `unlogged` 写明这期间略去了几条。
 
 服务启动时在 `service.log` 的 `service started` 一行记下 `signed=true` 或 `signed=false`。
 
@@ -651,8 +682,10 @@ CI 的 `smoke-test.ps1` 用 PowerShell 连一次装好的服务的管道，只�
 - 读到的"原来的设置"如果正是服务自己写的那种（`127.0.0.1:<端口>` 加上面的例外列表，例如旧版本留下的 7890，D53），
   就当作不用代理存下；`proxy.json` 里已经存着这种设置时，写回的也是不用代理，不会把用户的系统代理还原成一个没人监听的端口；
 - `Stop`、属主注销、服务停止时写回原来的设置，删除 `proxy.json`。属主不在登录状态、写不了时，`proxy.json` 留到他
-  下次登录再写回；属主已经换了人也一样，原属主登录时服务替他写回；
-- 恢复隧道时（5.2 节）照 `profile.json` 的开关再开启。
+  下次登录再写回；属主已经换了人也一样，原属主登录时服务替他写回。因认领换了属主而退出的进程，
+  也只把原属主的设置写回原属主的会话，不写给新属主；
+- 恢复隧道时（5.2 节）照 `profile.json` 的开关再开启；不恢复或恢复失败时，崩溃的进程留下的设置指向没人监听的端口，
+  服务写回属主原来的设置。
 
 ## 6. macOS：NetworkExtension
 
@@ -700,6 +733,8 @@ OpenWeir.app/Contents/
    控制器也不启动；
 4. 停止时，`stopTunnel` 先调 `openweir_detach_tun`：取消在途的消息并等它们结束，停止内核，关闭 Go 的副本；
    然后才调用 completion handler，NE 随后拆掉 utun、关闭它自己的描述符。描述符始终归 NE，Go 从不关闭它。
+   已进入内核的操作（如最多 50 秒的 `Start`）占着内核的生命周期锁，停止内核要等它返回；这段等待由它自己的期限和
+   分发器的看门狗约束，detach 自己的 20 秒上限只计其余部分，否则一次正常但较慢的 `Start` 会让扩展进程被回收。
    attach 和 detach 在同一个串行队列上按序执行；还在等网络设置时就被停止的启动，不再 attach。
 
 扩展自身发出的流量本来就不进入隧道，因此不用设置 socket 保护回调。
@@ -725,7 +760,9 @@ macOS 不监听任何 socket，控制消息全部走 Network Extension 自带的
   清单，其余需要内核的方法（包括 `Validate`、`InspectSource`）报 `not_running`（apple/README.md“Python 宿主”）。
 - **断开时的订阅与改动**（D27）：宿主的 `core_available` 这时为假。导入的订阅存为未读，改动不经校验存储，分流页
   隐藏要内核的部分（ui.md 第 3、9 节）。连接分两步：`prepare_start` 让隧道起来、扩展能回答，界面读未读的订阅、
-  定下分流，再发 `Start`；读不了正要使用的那份或 `Start` 被拒绝时，隧道断开。
+  定下分流，再发 `Start`；读不了正要使用的那份或 `Start` 被拒绝、超时、被取消时，隧道断开（另用一份停止预算）。
+  界面在两步之间退出或崩溃时，隧道连着而内核停止，所有流量进入隧道却无处可去：下一个界面读状态时，只要本进程
+  没有在连接，`MacExtensionHost.get_status` 就把这样的隧道断开；扩展也在两分钟没有配置消息后自行终止（9.1 节）。
 - **方法**：除 `Claim`、`SetSystemProxy` 外与 Windows 相同。隧道的启停走管理库，配置经 `Start` / `Reload` 走
   provider message；没有 attach 的隧道时，消息得到 `not_running`。`MacExtensionHost` 发出的 `RunOptions` 总是开着
   TUN、关着系统代理，不论设置怎么写（ui.md 第 8 节"接管方式"）。
@@ -757,12 +794,13 @@ macOS 不监听任何 socket，控制消息全部走 Network Extension 自带的
 | 属主的配置与凭据落在磁盘上 | `profile.json` 和 mihomo 的缓存只有 SYSTEM 和属主能读 |
 | 配置开放 mihomo 控制器 | engine 清空全部控制器字段，HTTP 控制器从不启动；embed mode 作为第二道防线 |
 | 通过控制接口替换二进制或重启进程 | 对外只有方法表中的方法，没有对应能力 |
-| 畸形或超大的消息 | Windows 先校验帧头再分配缓冲区，macOS 在解码前检查长度；未知方法和枚举直接拒绝 |
+| 畸形或超大的消息 | Windows 先校验帧头再分配缓冲区，macOS 在解码前检查长度；未知方法和枚举直接拒绝；属主以外的调用者的请求超过 4 KiB 时不读入内存（4.2 节） |
+| 其他用户耗尽 SYSTEM 服务的资源或写满磁盘 | 连接同时最多 64 条、每个用户 8 条；被拒连接的日志每类每分钟一行（5.3 节） |
 | 订阅拖住内核或泄漏 | 事件缓存在有界缓冲区，满了丢弃最旧的；超过 30 秒未拉取的订阅自动失效 |
 | 其他用户接管隧道 | 属主 SID 校验；另一个用户的隧道运行时不能认领，只有经 UAC 提权的管理员能接管（5.4 节）；一个服务进程只打开一个属主的 home |
 | 同一用户的其他进程借界面接管隧道 | 接管要求客户端 token 启用 Administrators 组，只有经 UAC 确认的提权进程有；界面不提权，服务的可执行文件不提权运行时通不过客户端校验 |
 | 其他用户的流量走属主的隧道 | 属主注销时停止隧道；同一次登录内恢复，新登录由启用的登录项连接（D5） |
-| 系统代理留在失效的端口上 | 停止、注销、服务停止时写回属主原来的设置；写不了就存着，等他下次登录 |
+| 系统代理留在失效的端口上 | 停止、注销、服务停止，以及崩溃后没能恢复隧道时写回属主原来的设置；写不了就存着，等他下次登录 |
 | 局域网暴露 | `allow-lan` 和监听 `0.0.0.0` 的 listeners 默认关闭，由用户显式开启 |
 | Google 登录时，同一台机器上的其他程序抢先请求回环端口上的监听 | 只接受带本次随机 `state` 的请求；授权码要配合只在界面进程内存里的 PKCE `code_verifier` 才能换到令牌；令牌存系统凭据库（[storage.md](storage.md) 第 4 节） |
 | Tor 出口的回环端口被同一台机器的其他用户使用 | 只监听回环地址，要求每次界面启动随机生成的账号密码（Tor 出口未实现） |
@@ -814,7 +852,7 @@ macOS 不监听任何 socket，控制消息全部走 Network Extension 自带的
     1603 一般失败、1633 不是 64 位的 Windows 10 及以上、1638 已装在别的目录。
   - 签名（D42，第 10 节）：发布构建的安装器和卸载器都由 Artifact Signing 签名，卸载器经 makensis 的 `!uninstfinalize`
     在放进安装器之前签名；安装目录里的程序在编译安装包之前签好。
-  - NSIS：工作流用 `package/windows/install-nsis.ps1` 从 Chocolatey 安装。社区源出错时 choco 什么都没装也返回成功，
+  - NSIS：工作流用 `package/windows/install-nsis.ps1` 从 Chocolatey 安装固定的版本（脚本的 `$Version`）。社区源出错时 choco 什么都没装也返回成功，
     所以脚本最多试四次，直到 `makensis` 存在并能运行，否则这一步就失败，不留到构建时才发现。
   - 验证：CI 的 `windows-installer` job 在 `windows-latest` 上构建不签名的安装包，由 `package/windows/smoke-test.ps1`
     首次安装通过 UI Automation 操作真实安装窗口，之后打开界面、静默升级、静默卸载（保留数据）、再安装、以 `/PURGE` 卸载，核对文件、服务的
@@ -833,8 +871,9 @@ macOS 不监听任何 socket，控制消息全部走 Network Extension 自带的
 致命堆栈；取消和已处理的操作失败不记作崩溃。Go 的 `crashlog.Open` 在创建 engine 前注册
 `debug.SetCrashOutput`，Windows 使用当前属主的受保护 home，macOS 在 provider 初始化时注册到自身容器，
 开发服务使用 dev-core home。零字节活动文件不算报告，正常退出清除；记录器失败不阻止连接。
-macOS attach 后如果尚无可运行配置且连续两分钟没有界面消息，启动保护会终止扩展，使系统拆除空隧道；
-解析多份订阅时，消息持续刷新空闲预算。正常 Start 或 detach 永久取消保护，已运行隧道无需界面心跳。
+macOS attach 后如果尚无可运行配置且连续两分钟没有配置消息（`InspectSource`、`Validate`、`Start`），启动保护会终止
+扩展，使系统拆除空隧道；解析多份订阅时，这些消息持续刷新空闲预算。状态查询、拉取等其他消息不算：重新打开的界面
+每秒查询状态，并不说明有配置要来。正常 Start 或 detach 永久取消保护，已运行隧道无需界面心跳。
 
 Windows 安装器为两个 OpenWeir 可执行文件设置独立的 WER mini dump 策略，卸载只移除本次安装拥有的键；
 原生服务转储在 SYSTEM/管理员专用目录，不混入用户可读的日志。macOS 原生报告由系统生成与维护。
@@ -853,7 +892,7 @@ Windows 安装器为两个 OpenWeir 可执行文件设置独立的 WER mini dump
 | macOS 包 | `scripts/build_app.py` 组装并签名 `OpenWeir.app`；发布工作流公证后做成 `.dmg` |
 | 崩溃符号 | Nuitka `--unstripped`；macOS dSYM 校验 UUID；Windows PDB 与精确 Go 服务二进制独立存档，发布 artifact 保留 90 天 |
 
-- **Windows 构建**（`scripts/build_windows.py`，在 Windows 上运行，`uv run --with nuitka==4.2.2`）：拉取 GEO 数据
+- **Windows 构建**（`scripts/build_windows.py`，在 Windows 上运行，`uv run --group build`，Nuitka 4.2.2 锁在 `uv.lock` 里）：拉取 GEO 数据
   （`scripts/fetch_geodata.py`）、构建服务、Nuitka 构建界面（不带界面用不到的 Qt 模块、QML 目录和图片格式插件，与
   macOS 相同；Qt 的 OpenSSL 后端也不带，TLS 用 Schannel，CPython 自带的 libssl 和 libcrypto 留着给 `ssl` 模块），
   ARM64 另给 Nuitka 加上依赖分析插件 `package/windows/nuitka_pefile.py`（原因见 [development.md](development.md)「从源码构建」），
@@ -868,7 +907,8 @@ Windows 安装器为两个 OpenWeir 可执行文件设置独立的 WER mini dump
   `OpenWeir` 的且带证书配置文件的 EKU、签名带时间戳；任何一步失败，makensis 和整个构建都失败。
 - 需要的证书：Apple Developer ID；Windows 用 Azure Artifact Signing 的 Public Trust 证书配置文件（D42），证书由服务
   每天签发，不经手私钥。
-- **发布工作流** `.github/workflows/release.yml`：`v*` 标签或手动触发，在 `release` Environment 里经审批后运行；
+- **发布工作流** `.github/workflows/release.yml`：`main` 的推送 CI 全部通过后由 CI 调用（`workflow_call`），在 `release`
+  Environment 里经审批后运行；
   macOS 上建临时钥匙串、签名、`notarytool` 公证、staple，产出 `OpenWeir-<版本>-macos-universal.dmg` 和它的 `.sha256`；
   Windows 上以 `--skip-installer --sign` 构建安装目录，再经 `azure/login` 用 GitHub OIDC 以托管标识登录 Azure（不选订阅），
   立即取一次签名用的访问令牌，然后以 `--installer-only --sign` 签名并编译安装包，用 `signtool verify /pa /v` 和

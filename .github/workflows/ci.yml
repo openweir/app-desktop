@@ -2,13 +2,22 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # The last jobs publish: develop as a preview (prerelease.yml), main as a release (release.yml).
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 
+# A newer push to the same branch or pull request cancels the older run. Each main run has a
+# group of its own: it always runs to the end and waits for no other. In one group, a release
+# awaiting approval (release.yml) would hold back every later main push, and an old run
+# approved late would draft its stale commit; the release drafts only from main's tip.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.ref == 'refs/heads/main' && format('ci-main-{0}', github.run_id) || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Read-only by default; the jobs that publish name what more they need.
+permissions:
+  contents: read
 
 env:
   UV_HTTP_RETRIES: "5"
@@ -23,11 +32,21 @@ jobs:
     outputs:
       jobs: ${{ steps.select.outputs.jobs }}
       protocol: ${{ steps.select.outputs.protocol }}
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The version every build and publication of this run carries, computed once from the
+      # full history: the newest vX.Y.Z tag and the conventional commits after it, or
+      # pyproject.toml's before the first release (scripts/next_version.py).
+      - name: Version from git
+        id: version
+        run: |
+          version=$(python3 scripts/next_version.py)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Select checks from the complete change range
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,10 +56,24 @@ jobs:
       # The script cannot vouch for a change to itself. Unless the one that ran is the one at
       # the start of the range (the pull request's base; a push's successful baseline and
       # previous head), every check runs, whatever it selected. Read with the runner's Python.
+      # main and develop often point at one commit after a release; main's run covers it,
+      # so develop runs no checks and therefore publishes no preview.
+      - name: Skip develop when main has the same commit
+        id: same
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$main" = "$GITHUB_SHA" ]; then
+            echo "main=true" >> "$GITHUB_OUTPUT"
+            echo "main is at this commit; its CI run covers it, so develop runs no checks." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Every check when the selection script changed
         id: select
         env:
           EVENT: ${{ github.event_name }}
+          SAME_AS_MAIN: ${{ steps.same.outputs.main }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
           SELECTION: ${{ runner.temp }}/selection.json
@@ -52,7 +85,7 @@ jobs:
           import subprocess
 
           # Every job below that the selection names; tests/test_ci_changes.py keeps it whole.
-          EVERY = ['apple', 'e2e', 'go', 'installer-ui', 'python', 'tun', 'windows-arm64-upgrade', 'windows-installer']
+          EVERY = ['apple', 'e2e', 'go', 'installer-ui', 'linux-install', 'linux-package', 'python', 'tun', 'windows-arm64-upgrade', 'windows-installer']
           SCRIPT = 'scripts/ci_changes.py'
 
           def commit(value):
@@ -82,6 +115,8 @@ jobs:
               trusted = False
           if not trusted:
               jobs, protocol = EVERY, True
+          if os.environ.get('SAME_AS_MAIN') == 'true':
+              jobs, protocol = [], False
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f"jobs={json.dumps(sorted(jobs), separators=(',', ':'))}\nprotocol={str(protocol).lower()}\n")
           if not trusted:
@@ -107,19 +142,57 @@ jobs:
             python_arch: x86_64
           - os: windows-11-arm
             python_arch: aarch64
+          - os: ubuntu-24.04
+            python_arch: x86_64
+          - os: ubuntu-24.04-arm
+            python_arch: aarch64
     env:
       UV_PYTHON_ARCH: ${{ matrix.python_arch }}
       CGO_ENABLED: ${{ matrix.os == 'windows-11-arm' && '0' || '1' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # What PySide6's Qt loads from the system (readelf -d: libQt6Gui, the offscreen platform,
+      # QtDBus); the fonts are the app's own (src/openweir/ui/fonts), so none are installed.
+      # A mirror that fails is retried, and the whole install twice more.
+      - name: Qt system libraries
+        if: runner.os == 'Linux'
+        # The runner images usually have them; a mirror that stops answering once held this
+        # step until the job's time ran out, so apt only runs for what is missing, and every
+        # call has a deadline.
+        timeout-minutes: 15
+        run: |
+          # fonts-noto-color-emoji: Linux draws emoji with the system's colour font
+          # (test_fonts), which the x86_64 image lacks.
+          packages=(libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0t64 libx11-6 fonts-noto-color-emoji)
+          missing=()
+          for package in "${packages[@]}"; do
+            dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -qx 'install ok installed' ||
+              missing+=("$package")
+          done
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "Qt's system libraries are installed"
+            exit 0
+          fi
+          apt=(sudo timeout 240 apt-get -q -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if "${apt[@]}" update && "${apt[@]}" -y install --no-install-recommends "${missing[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
+          done
+          echo "::error::apt-get could not install Qt's system libraries: ${missing[*]}"
+          exit 1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           enable-cache: true
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
-      - uses: actions/setup-node@v7  # pyright runs on Node
+      # pyright runs on Node.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: "22"
       - name: Install (locked)
@@ -129,8 +202,18 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
+      # pyright runs on every OS, whose packages differ (pyobjc, pywin32, the Linux-only
+      # jeepney and secretstorage); its errors are repeated as annotations, readable without
+      # the logs.
       - name: Types
-        run: uv run pyright
+        shell: bash
+        run: |
+          uv run pyright 2>&1 | tee "$RUNNER_TEMP/pyright.log" || {
+            status=$?
+            grep -E ' - error: ' "$RUNNER_TEMP/pyright.log" | head -30 |
+              sed -e 's/%/%25/g' -e 's/^[[:space:]]*/::error title=pyright::/'
+            exit "$status"
+          }
       # Theme and translation freshness are covered by pytest, once per platform.
       - name: Protocol bindings are current
         if: matrix.os == 'macos-26' && needs.changes.outputs.protocol == 'true'
@@ -140,13 +223,14 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: uv run pytest -q
       # The ARM64 build's Nuitka plugin against the function it replaces, under the build's
-      # Nuitka and its own copy of pefile, which it installs only on Windows.
+      # Nuitka (the locked build group) and its own copy of pefile, which it installs only on
+      # Windows.
       - name: Nuitka dependency plugin
         if: runner.os == 'Windows'
         env:
           QT_QPA_PLATFORM: offscreen
           OPENWEIR_NUITKA_TESTS: "1"
-        run: uv run --frozen --with nuitka==4.2.2 pytest -q tests/test_nuitka_pefile.py
+        run: uv run --frozen --group build pytest -q tests/test_nuitka_pefile.py
 
   # The UI against the real development service (docs/architecture.md §11): no TUN, only
   # loopback traffic to local servers through the mixed port.
@@ -158,20 +242,51 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-26-intel]
+        os: [macos-26, macos-26-intel, ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # As in the python job.
+      - name: Qt system libraries
+        if: runner.os == 'Linux'
+        # The runner images usually have them; a mirror that stops answering once held this
+        # step until the job's time ran out, so apt only runs for what is missing, and every
+        # call has a deadline.
+        timeout-minutes: 15
+        run: |
+          # fonts-noto-color-emoji: Linux draws emoji with the system's colour font
+          # (test_fonts), which the x86_64 image lacks.
+          packages=(libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0t64 libx11-6 fonts-noto-color-emoji)
+          missing=()
+          for package in "${packages[@]}"; do
+            dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -qx 'install ok installed' ||
+              missing+=("$package")
+          done
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "Qt's system libraries are installed"
+            exit 0
+          fi
+          apt=(sudo timeout 240 apt-get -q -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if "${apt[@]}" update && "${apt[@]}" -y install --no-install-recommends "${missing[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
+          done
+          echo "::error::apt-get could not install Qt's system libraries: ${missing[*]}"
+          exit 1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           enable-cache: true
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
       - name: Install (locked)
         run: uv sync --frozen
       # The GEO data the installers ship, for the "my plan" tests; the pin is in the script.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/geodata
           key: geodata-${{ hashFiles('scripts/fetch_geodata.py') }}
@@ -201,22 +316,39 @@ jobs:
       run:
         working-directory: src/core
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
       - name: Format
         if: runner.os != 'Windows'
         run: test -z "$(gofmt -l .)"
+      # A run's logs need a signed-in account, its annotations don't: a failing go test also
+      # repeats its failures as error annotations.
       - name: Vet and test
+        shell: bash
         run: |
           go vet ./...
-          go test ./...
+          go test ./... 2>&1 | tee "$RUNNER_TEMP/go-test.log" || {
+            status=$?
+            grep -E '^(--- FAIL|FAIL|panic:)|^[[:space:]]+[[:alnum:]_./-]+_test\.go:[0-9]+:' "$RUNNER_TEMP/go-test.log" |
+              head -30 | sed -e 's/%/%25/g' -e 's/^/::error title=go test::/'
+            exit "$status"
+          }
       - name: Race detector
         # Go 1.27's race runtime supports Windows amd64, not Windows arm64.
         if: runner.os != 'Windows' || runner.arch != 'ARM64'
-        run: go test -race ./...
+        shell: bash
+        run: |
+          go test -race ./... 2>&1 | tee "$RUNNER_TEMP/go-race.log" || {
+            status=$?
+            grep -E '^(--- FAIL|FAIL|panic:|WARNING: DATA RACE)|^[[:space:]]+[[:alnum:]_./-]+_test\.go:[0-9]+:' "$RUNNER_TEMP/go-race.log" |
+              head -30 | sed -e 's/%/%25/g' -e 's/^/::error title=go test -race::/'
+            exit "$status"
+          }
       - name: Fork outbounds (macOS native Cronet)
         if: runner.os == 'macOS'
         run: go test -race -tags with_gvisor,with_naive -run '^TestFork' ./internal/engine
@@ -237,11 +369,22 @@ jobs:
       - name: Security and mesh tests with with_gvisor
         if: runner.os == 'Linux'
         run: go test -race -tags with_gvisor -run '^(TestSecurity|TestMesh|TestNetworks)' ./internal/engine
-      - name: Windows service cross-build
+      # The Linux service loads Cronet through purego as the Windows one does, from beside
+      # itself (libcronet.so); the tests find it through LD_LIBRARY_PATH instead.
+      - name: Fork outbounds (Linux native Cronet)
         if: runner.os == 'Linux'
         run: |
-          for arch in amd64 arm64; do
-            GOOS=windows GOARCH="$arch" CGO_ENABLED=0 go build -tags with_gvisor,with_naive,with_purego -o /dev/null ./service
+          native=$(go mod download -json "github.com/sagernet/cronet-go/lib/linux_$(go env GOARCH)" | jq -r .Dir)
+          LD_LIBRARY_PATH="$native" go test -race -tags with_gvisor,with_naive,with_purego -run '^(TestFork|TestNaiveRuntime)' ./internal/engine ./service
+      # Both release services as their packages build them (CGO_ENABLED=0), for both
+      # architectures; linux-package builds and runs the native one.
+      - name: Windows and Linux service cross-builds
+        if: runner.os == 'Linux'
+        run: |
+          for os in windows linux; do
+            for arch in amd64 arm64; do
+              GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -tags with_gvisor,with_naive,with_purego -o /dev/null ./service
+            done
           done
       - name: macOS extension archive
         if: runner.os == 'macOS'
@@ -256,18 +399,29 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
-      - uses: actions/setup-go@v7
+      # The version the changes job computed, into pyproject.toml before anything is built.
+      - name: Version
+        shell: bash
+        env:
+          VERSION: ${{ needs.changes.outputs.version }}
+        run: uv run --no-project python scripts/next_version.py --set "$VERSION"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
+      # The one build tool not pinned: Homebrew installs only its current XcodeGen
+      # (docs/maintenance.md §5.4).
       - name: XcodeGen
         run: |
           xcodebuild -version
           brew install xcodegen
+          xcodegen --version
       # The GEO data the extension carries in its resources; the pin is in the script.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/geodata
           key: geodata-${{ hashFiles('scripts/fetch_geodata.py') }}
@@ -276,20 +430,21 @@ jobs:
           if ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
           fi
+      # With the build tools (Nuitka, dmgbuild) from the lock's build group.
       - name: Install (locked)
-        run: uv sync --frozen
+        run: uv sync --frozen --group build
       # Compile and merge the real UI, Python/Qt libraries, manager and Go/Cronet extension.
       # The builder checks every Mach-O for both slices before ad hoc signing.
       - name: Build universal app (unsigned)
-        run: uv run --frozen --with nuitka==4.2.2 python scripts/build_app.py --unsigned
+        run: uv run --frozen --group build python scripts/build_app.py --unsigned
       # The release's actual universal app in a disk image.
       - name: Disk image
         run: |
-          uv run --no-project --with dmgbuild==1.6.7 python scripts/build_dmg.py \
+          uv run --frozen --group build python scripts/build_dmg.py \
             build/app/OpenWeir.app "$RUNNER_TEMP/OpenWeir-universal.dmg"
 
       - name: Retain universal disk image
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: macos-universal-${{ github.sha }}
           path: ${{ runner.temp }}/OpenWeir-universal.dmg
@@ -377,7 +532,7 @@ jobs:
 
       - name: Keep the UI's output and crash logs
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: macos-ui-${{ github.sha }}
           path: ${{ runner.temp }}/openweir-ui/
@@ -402,11 +557,13 @@ jobs:
     env:
       UV_PYTHON_ARCH: ${{ matrix.python_arch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify custom install directory security
         shell: powershell
         run: ./package/windows/path-smoke-test.ps1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           enable-cache: true
       - name: NSIS
@@ -416,7 +573,7 @@ jobs:
       - name: Exercise installer UI and capture screenshots
         shell: powershell
         run: ./package/windows/ui-smoke-test.ps1 -Preview build/installer-ui/OpenWeir-setup-preview.exe -Output build/installer-ui/screenshots -Architecture ${{ matrix.arch }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: installer-ui-${{ matrix.arch }}-${{ github.sha }}
@@ -452,50 +609,60 @@ jobs:
       UV_PYTHON_ARCH: ${{ matrix.python_arch }}
       NUITKA_CACHE_DIR: ${{ github.workspace }}\build\nuitka-cache-${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
         with:
           enable-cache: true
-      - uses: actions/setup-go@v7
+      # The version the changes job computed, into pyproject.toml before anything is built.
+      - name: Version
+        shell: bash
+        env:
+          VERSION: ${{ needs.changes.outputs.version }}
+        run: uv run --no-project python scripts/next_version.py --set "$VERSION"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
       - name: NSIS
         run: ./package/windows/install-nsis.ps1
+      # With the build tools (Nuitka) from the lock's build group.
       - name: Install (locked)
-        run: uv sync --frozen
+        run: uv sync --frozen --group build
       - name: Installer cleanup regression
         run: uv run --frozen pytest -q tests/test_build_windows.py -k "removal_routine or readonly_owned_files or locked_old_extension"
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/geodata
           key: geodata-${{ hashFiles('scripts/fetch_geodata.py') }}
       # Nuitka's compiled C: most of it is the dependencies', which change with the lock.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: build/nuitka-cache-${{ matrix.arch }}
           key: nuitka-windows-${{ matrix.arch }}-${{ hashFiles('uv.lock', 'scripts/build_windows.py', 'package/windows/nuitka_pefile.py') }}
       - name: Build (unsigned)
-        run: uv run --frozen --with nuitka==4.2.2 python scripts/build_windows.py --arch ${{ matrix.arch }}
+        run: uv run --frozen --group build python scripts/build_windows.py --arch ${{ matrix.arch }}
       - name: Install, upgrade and uninstall
         shell: powershell
         run: ./package/windows/smoke-test.ps1 -Installer (Get-Item ${{ matrix.build }}/OpenWeir-*-windows-${{ matrix.arch }}-setup.exe).FullName
       # The UI's output from each start, and the crash directory of one that died starting.
       - name: Keep the UI's output and crash logs
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: windows-ui-${{ matrix.arch }}-${{ github.sha }}
           path: ${{ runner.temp }}/openweir-ui/
           if-no-files-found: ignore
           retention-days: 14
-      - uses: actions/upload-artifact@v7
+      # Kept as long as the disk image, so that a rerun of the preview job still finds them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: windows-installer-${{ matrix.arch }}-${{ github.sha }}
           path: ${{ matrix.build }}/OpenWeir-*-windows-${{ matrix.arch }}-setup.exe
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 7
 
   windows-arm64-upgrade:
     needs: [changes, windows-installer]
@@ -503,12 +670,14 @@ jobs:
     runs-on: windows-11-arm
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: windows-installer-x64-${{ github.sha }}
           path: build/migration/x64
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: windows-installer-arm64-${{ github.sha }}
           path: build/migration/arm64
@@ -516,9 +685,258 @@ jobs:
         shell: powershell
         run: ./package/windows/arm64-upgrade-smoke-test.ps1 -X64Installer (Get-Item build/migration/x64/*.exe).FullName -ARM64Installer (Get-Item build/migration/arm64/*.exe).FullName
 
-  # The owned-TUN and fd-mode tests create a real TUN, so they run only here, inside network
-  # namespaces (docs/architecture.md §11). md-tun holds the engine; md-srv, on the
-  # far side of a veth pair, serves the page the test fetches through the TUN and echoes
+  # The unsigned Linux packages (package/linux/README.md, D61): the .deb and .rpm of each
+  # architecture, built where their glibc floor is: x64 in an ubuntu:22.04 container (glibc
+  # 2.35), arm64 on the Ubuntu 24.04 runner itself (2.39, PySide6's aarch64 floor). The next
+  # version's .deb, packaged from the same tree, is for linux-install's upgrade. A failed build
+  # names what failed in error annotations (scripts/build_linux.py), as the tests do.
+  linux-package:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'linux-package')
+    runs-on: ${{ matrix.os }}
+    # No image (arm64) runs the job on the runner itself.
+    container: ${{ matrix.container }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x64
+            container: ubuntu:22.04
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            container: ""
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.changes.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The container has none of them, nor sudo, and runs as root. git before the checkout, so
+      # that it is a repository and Go stamps the service with its commit, as elsewhere.
+      # Nuitka needs a C compiler and patchelf, build_linux.py readelf and objcopy, its tests
+      # desktop-file-validate; ccache keeps Nuitka's C between runs.
+      - name: Build tools
+        timeout-minutes: 15
+        run: |
+          sudo=()
+          [ "$(id -u)" -eq 0 ] || sudo=(sudo)
+          apt=("${sudo[@]}" env DEBIAN_FRONTEND=noninteractive timeout 600 apt-get -q -y -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if "${apt[@]}" update && "${apt[@]}" install --no-install-recommends \
+              git ca-certificates build-essential patchelf binutils desktop-file-utils ccache zstd; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
+          done
+          echo "::error title=Build tools::apt-get could not install the build tools"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          enable-cache: true
+      # The version the changes job computed, into pyproject.toml before anything is built.
+      - name: Version
+        run: uv run --no-project python scripts/next_version.py --set "$VERSION"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: src/core/go.mod
+          cache-dependency-path: src/core/go.sum
+      # The libraries the packages take from the distribution (package/linux/
+      # system-libraries.toml), so that Nuitka and readelf's checks find what Qt needs. Of
+      # "a | b" the first this distribution has.
+      - name: System libraries
+        timeout-minutes: 15
+        run: |
+          mapfile -t wanted < <(uv run --no-project python -c 'import tomllib; print("\n".join(library["deb"] for library in tomllib.load(open("package/linux/system-libraries.toml", "rb"))["library"]))')
+          [ "${#wanted[@]}" -gt 0 ] || { echo "::error title=System libraries::system-libraries.toml lists nothing"; exit 1; }
+          packages=()
+          for entry in "${wanted[@]}"; do
+            chosen=
+            IFS='|' read -ra alternatives <<< "$entry"
+            for name in "${alternatives[@]}"; do
+              name=${name// /}
+              policy=$(apt-cache policy "$name" 2>/dev/null)
+              if grep -q 'Candidate: [^(]' <<< "$policy"; then
+                chosen=$name
+                break
+              fi
+            done
+            if [ -z "$chosen" ]; then
+              echo "::error title=System libraries::this distribution has no package of '$entry'"
+              exit 1
+            fi
+            packages+=("$chosen")
+          done
+          sudo=()
+          [ "$(id -u)" -eq 0 ] || sudo=(sudo)
+          apt=("${sudo[@]}" env DEBIAN_FRONTEND=noninteractive timeout 600 apt-get -q -y -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          for attempt in 1 2 3; do
+            if "${apt[@]}" install --no-install-recommends "${packages[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
+          done
+          echo "::error title=System libraries::apt-get could not install ${packages[*]}"
+          exit 1
+      # With the build tools (Nuitka) from the lock's build group.
+      - name: Install (locked)
+        run: uv sync --frozen --group build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/geodata
+          key: geodata-${{ hashFiles('scripts/fetch_geodata.py') }}
+      # Nuitka's compiled C, through ccache: most of it is the dependencies', which change with
+      # the lock.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/nuitka-cache-${{ matrix.arch }}
+          key: nuitka-linux-${{ matrix.arch }}-${{ hashFiles('uv.lock', 'scripts/build_linux.py') }}
+      # Without OPENWEIR_LINUX_UPDATE_KEY: the previews have no update key, so their updater
+      # sends people to the release page (docs/release.md).
+      - name: Build (unsigned)
+        run: |
+          export NUITKA_CACHE_DIR="$GITHUB_WORKSPACE/build/nuitka-cache-$ARCH"
+          export CCACHE_DIR="$NUITKA_CACHE_DIR/ccache"
+          uv run --frozen --group build python scripts/build_linux.py
+      - name: Checksums
+        working-directory: build/linux-${{ matrix.arch }}
+        run: |
+          for kind in deb rpm; do
+            file="OpenWeir-$VERSION-linux-$ARCH.$kind"
+            if [ ! -f "$file" ]; then
+              echo "::error title=Linux packages::scripts/build_linux.py wrote no $file"
+              exit 1
+            fi
+            sha256sum "$file" > "$file.sha256"
+          done
+          ls -l
+      # The same tree as the next patch version, which linux-install upgrades to.
+      - name: The next version's .deb
+        run: |
+          IFS=. read -r major minor patch <<< "$VERSION"
+          next="$major.$minor.$((patch + 1))"
+          uv run --no-project python scripts/next_version.py --set "$next"
+          uv run --frozen --group build python scripts/build_linux.py --packages-only --format deb
+          mkdir -p build/linux-upgrade
+          mv "build/linux-$ARCH/OpenWeir-$next-linux-$ARCH.deb" build/linux-upgrade/
+          uv run --no-project python scripts/next_version.py --set "$VERSION"
+      # Kept as long as the disk image, so that a rerun of the preview job still finds them; the
+      # preview checks them against their .sha256.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux-package-${{ matrix.arch }}-${{ github.sha }}
+          path: build/linux-${{ matrix.arch }}/OpenWeir-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux-upgrade-${{ matrix.arch }}-${{ github.sha }}
+          path: build/linux-upgrade/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      # The DWARF split off openweir-ui and openweir-service, for a preview's crash reports.
+      - name: Retain Linux crash symbols
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux-symbols-${{ matrix.arch }}-${{ github.sha }}
+          path: build/linux-${{ matrix.arch }}/symbols/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The packages linux-package built, installed, upgraded and removed by
+  # package/linux/smoke-test.sh: on Ubuntu 24.04 virtual machines, which systemd runs (the service
+  # starts, a SIGKILL's leftovers are cleaned up, an upgrade asks a running UI to quit), and as
+  # root in containers without systemd: the oldest distributions the .deb supports, and Fedora
+  # for the .rpm. Each failed check is an error annotation that names it.
+  linux-install:
+    needs: [changes, linux-package]
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'linux-install')
+    name: linux-install (${{ matrix.mode }}, ${{ matrix.container || matrix.os }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x64
+            mode: system
+            container: ""
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            mode: system
+            container: ""
+          - os: ubuntu-24.04
+            arch: x64
+            mode: deb
+            container: ubuntu:22.04
+          - os: ubuntu-24.04
+            arch: x64
+            mode: deb
+            container: debian:12
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            mode: deb
+            container: debian:13
+          - os: ubuntu-24.04
+            arch: x64
+            mode: rpm
+            container: fedora:41
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            mode: rpm
+            container: fedora:41
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: linux-package-${{ matrix.arch }}-${{ github.sha }}
+          path: build/install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        if: matrix.mode == 'system'
+        with:
+          name: linux-upgrade-${{ matrix.arch }}-${{ github.sha }}
+          path: build/upgrade
+      - name: Install, upgrade and remove
+        env:
+          MODE: ${{ matrix.mode }}
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.changes.outputs.version }}
+        run: |
+          case "$MODE" in
+          system)
+            upgrade=(build/upgrade/OpenWeir-*-linux-"$ARCH".deb)
+            bash package/linux/smoke-test.sh system "build/install/OpenWeir-$VERSION-linux-$ARCH.deb" "${upgrade[0]}"
+            ;;
+          deb) bash package/linux/smoke-test.sh deb "build/install/OpenWeir-$VERSION-linux-$ARCH.deb" ;;
+          rpm) bash package/linux/smoke-test.sh rpm "build/install/OpenWeir-$VERSION-linux-$ARCH.rpm" ;;
+          esac
+      # The journal, apt's or dnf's log and the UI's output.
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux-install-${{ matrix.mode }}-${{ matrix.arch }}-${{ strategy.job-index }}-${{ github.sha }}
+          path: build/linux-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The owned-TUN, fd-mode, pinned-TUN and crash tests create a real TUN, so they run only
+  # here, inside network namespaces (docs/architecture.md §11). md-tun holds the engine; md-srv,
+  # on the far side of a veth pair, serves the page the test fetches through the TUN and echoes
   # the UDP it sends. The servers listen on 10.201.0.1, off md-tun's link: auto-route leaves
   # on-link destinations to the main table, so a server on 10.200.0.0/24 would bypass the TUN.
   tun:
@@ -538,8 +956,10 @@ jobs:
       run:
         working-directory: src/core
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: src/core/go.mod
           cache-dependency-path: src/core/go.sum
@@ -606,10 +1026,35 @@ jobs:
             OPENWEIR_TUN_OUTBOUND=md-veth0 \
             OPENWEIR_TUN_STACKS="${{ matrix.stacks }}" \
             ip netns exec md-tun "$RUNNER_TEMP/engine-tun.test" -test.run '^TestFDTUN$' -test.v -test.count=1
+      # The Linux service's TUN on the product's device, table and rules (D67), which a profile
+      # cannot move, and the clean-up that systemd runs around the service (tunclean): the crash
+      # test kills, then freezes, a child running that TUN and has Clean bring the namespace
+      # back. md-srv serves the page over IPv6 as well, on md-veth1's own address: a TUN without
+      # an IPv6 address makes IPv6 unreachable under strict-route, whatever the link, and its
+      # rules keep doing so after a crash until something removes them. nodad makes the
+      # addresses usable at once.
+      - name: Pinned TUN and crash clean-up in md-tun
+        run: |
+          sudo ip -n md-tun addr add fd00:200::2/64 dev md-veth0 nodad
+          sudo ip -n md-srv addr add fd00:200::1/64 dev md-veth1 nodad
+          # shellcheck disable=SC2024
+          sudo ip netns exec md-srv python3 -m http.server 8080 --bind fd00:200::1 \
+            --directory "$RUNNER_TEMP/www" > "$RUNNER_TEMP/http6.log" 2>&1 &
+          for _ in $(seq 50); do
+            sudo ip netns exec md-tun curl -fsS --max-time 1 'http://[fd00:200::1]:8080/' && break
+            sleep 0.2
+          done
+          sudo env OPENWEIR_TUN_TEST=1 \
+            OPENWEIR_TUN_TARGET=http://10.201.0.1:8080/ \
+            OPENWEIR_TUN_TARGET6='http://[fd00:200::1]:8080/' \
+            OPENWEIR_TUN_OUTBOUND=md-veth0 \
+            OPENWEIR_TUN_STACKS="${{ matrix.stacks }}" \
+            ip netns exec md-tun "$RUNNER_TEMP/engine-tun.test" -test.run '^(TestPinnedTUN|TestCrashedTUN)$' -test.v -test.count=1
       # systemd-resolved serves the runner, outside the namespaces, yet takes interface
       # indexes from inside them over D-Bus: sing-tun's resolvectl calls for mdtun0 land on
-      # whichever runner interface has the same index. Left there, they cut the runner off
-      # its DNS and the job hangs after its last step, so fail here instead.
+      # whichever runner interface has the same index (tunclean's revert skips itself outside
+      # PID 1's namespace for that reason). Left there, they cut the runner off its DNS and
+      # the job hangs after its last step, so fail here instead.
       - name: Runner DNS untouched
         run: |
           sleep 1
@@ -620,7 +1065,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [changes, python, e2e, go, apple, installer-ui, windows-installer, windows-arm64-upgrade, tun]
+    needs: [changes, python, e2e, go, apple, installer-ui, windows-installer, windows-arm64-upgrade, linux-package, linux-install, tun]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -647,3 +1092,36 @@ jobs:
               raise SystemExit(f'CI checks did not succeed: {failed}')
           print('Selected CI checks passed' if selected else 'Documentation-only or empty change: no code checks required')
           PY
+
+  # Publishing runs as part of this workflow, so it uses this commit's workflow files and the
+  # installers this run built (a workflow_run trigger would run the default branch's copy).
+  preview:
+    name: Publish preview
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: [changes, result]
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/prerelease.yml
+    with:
+      version: ${{ needs.changes.outputs.version }}
+
+  release:
+    name: Publish release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [changes, result]
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.changes.outputs.version }}
+    secrets: inherit
+
+  remove-previews:
+    name: Remove released previews
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [result]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/remove-previews.yml
