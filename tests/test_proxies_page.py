@@ -3,7 +3,7 @@ each scroll in their own box, which makes only the rows in sight (DESIGN.md "页
 "焦点与键盘")."""
 
 import pytest
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import Q_ARG, Q_RETURN_ARG, QMetaObject, QPointF, Qt
 from PySide6.QtQuick import QQuickItem
 from pytestqt.qtbot import QtBot
 
@@ -53,7 +53,21 @@ def row(view: QQuickItem, name: str) -> QQuickItem | None:
 
 
 def made(view: QQuickItem) -> list[QQuickItem]:
-    return find_all(view, lambda i: isinstance(i.property("name"), str) and i.activeFocusOnTab())
+    """The rows the list shows. The nodes' list reuses its rows: one it put back in its pool
+    stays in the tree with what it showed last, and Qt only culls it, so it still reads as
+    visible; a row counts while the list has it at its index."""
+
+    def shown(item: QQuickItem) -> bool:
+        index = item.property("index")
+        at = QMetaObject.invokeMethod(
+            view, "itemAtIndex", Q_RETURN_ARG("QQuickItem*"), Q_ARG(int, index)
+        )
+        return at is item
+
+    return find_all(
+        view,
+        lambda i: isinstance(i.property("name"), str) and i.activeFocusOnTab() and shown(i),
+    )
 
 
 def top(item: QQuickItem) -> float:
@@ -244,4 +258,31 @@ def test_another_order_shows_the_nodes_from_the_top(
         proxies.refresh()
     qtbot.wait(50)
     assert offset(nodes) == 2000
+    assert loaded.warnings == []
+
+
+def test_the_current_group_and_node_carry_the_check(
+    qtbot: QtBot, loaded: Loaded, page: QQuickItem
+) -> None:
+    """Rows that pick something mark the current one with a primary check (DESIGN.md
+    "分组与行")."""
+
+    def checked(view: QQuickItem) -> list[str]:
+        return [
+            r.property("name")
+            for r in made(view)
+            if find(r, lambda i: kind(i) == "Icon" and i.property("name") == "check")
+        ]
+
+    groups, nodes = lists(page)
+    assert checked(groups) == [group_name(0)]
+    assert checked(nodes) == [node_name(0)]
+
+    group = row(groups, group_name(3))
+    assert group is not None
+    loaded.click(qtbot, group)
+    qtbot.waitUntil(lambda: loaded.view_models.proxies.property("currentGroup") == group_name(3))
+    qtbot.wait(100)
+    assert checked(groups) == [group_name(3)]
+    assert checked(nodes) == [node_name(3)]
     assert loaded.warnings == []
