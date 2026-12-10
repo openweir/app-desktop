@@ -21,9 +21,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/overview-light.png">
-    <img src="docs/images/overview-light.png" alt="OpenWeir overview: connected, showing the outbound mode, current node, live traffic, subscription usage and recent connections">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
+    <img src="docs/images/home-light.png" alt="OpenWeir home: protected, the servers by region on the left, the map marking the exit, and the connection card with the server, the mode and the disconnect button">
   </picture>
 </p>
 
@@ -42,11 +42,11 @@ The user guide, development and other documents under `docs/` are in Chinese.
 
 ## Connections and routing
 
-- **One switch to connect**: on Windows and Linux choose TUN, the system proxy (on Linux in GNOME and KDE) or both; on macOS a Network Extension takes over traffic. The overview shows the connection state, current mode and live traffic.
+- **One switch to connect**: on Windows and Linux choose TUN, the system proxy (on Linux in GNOME and KDE) or both; on macOS a Network Extension takes over traffic. The home shows at a glance whether you are protected, which region and server traffic leaves through, and connects, changes the server or the mode in one step.
 - **Subscriptions in one place**: import subscriptions in any common format (mihomo/Clash, sing-box, Xray, share links, Surge, Loon, Shadowrocket, Quantumult X, SIP008), or local configuration files, refresh them on a schedule, and import with one click from `openweir://`, `clash://`, `mihomo://` and `clashmeta://` links. Overrides apply to all subscriptions or to one.
-- **Provider accounts (optional)**: sign in to one or more OpenWeir providers, and the subscriptions in your accounts show up next to your others. The Account page shows traffic, expiry, wallet, plans and orders; renewing and paying happen on the provider's website.
+- **Provider accounts (optional)**: sign in to one or more OpenWeir providers, and the subscriptions in your accounts show up next to your others. The Accounts page shows traffic, expiry and auto-renewal; buying, renewing, top-ups and orders happen in the provider's user center, not in the app.
 - **Use the subscription's rules, or build your own**: pool nodes from several subscriptions, group them by region, create policy groups, and route by service, domain and IP range. The rule tester previews which rule a site will take; routing setups can be imported and exported.
-- **Choose and troubleshoot nodes**: switch between rule, global and direct modes, pick policy groups and nodes, run HTTP or TCP handshake latency tests, and view the connection list and core logs.
+- **Choose and troubleshoot nodes**: switch between smart, global and direct modes, pick policy groups and nodes, run HTTP or TCP handshake latency tests, and view the connection list and core logs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/routing-dark.png">
@@ -115,4 +115,4 @@ OpenWeir is released under [GPL-3.0-only](LICENSE) and uses the [enhanced mihomo
 
 ## Acknowledgements
 
-The OpenWeir desktop app is based on [Solaris](https://github.com/openweir/Solaris) (GPL-3.0-only, by Ember Moth), keeps its full commit history and is maintained independently since. Thanks to the authors and contributors of Solaris and mihomo.
+The OpenWeir desktop app is based on [Solaris](https://github.com/openweir/Solaris) (GPL-3.0-only, by Ember Moth), keeps its full commit history and is maintained independently since. Thanks to the authors and contributors of Solaris and mihomo. The home's map is drawn from [Natural Earth](https://www.naturalearthdata.com/) 1:110m land outlines (public domain), stored in the app and never fetched. The regions' round flags are [circle-flags](https://github.com/HatScripts/circle-flags) 2.9.0 (MIT, by HatScripts), not shipped with the app: each is fetched from jsDelivr or GitHub the first time it shows and kept on disk (see [PRIVACY.md](PRIVACY.md)).

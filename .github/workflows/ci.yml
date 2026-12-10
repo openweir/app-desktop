@@ -295,11 +295,14 @@ jobs:
       - name: Build the development service
         run: go -C src/core build -o "$RUNNER_TEMP/openweir-service" ./service
       - name: End-to-end tests
+        # Within the job's time, so a test that hangs still leaves its log, with every
+        # thread's stack once it has run 3 minutes.
+        timeout-minutes: 12
         env:
           QT_QPA_PLATFORM: offscreen
           OPENWEIR_E2E: "1"
           OPENWEIR_E2E_SERVICE: ${{ runner.temp }}/openweir-service
-        run: uv run pytest -q tests/e2e
+        run: uv run pytest -q -o faulthandler_timeout=180 tests/e2e
 
   go:
     needs: changes

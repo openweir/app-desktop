@@ -125,7 +125,7 @@ Menu {
     }
     implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset, Math.min(implicitContentHeight, shownHeight) + topPadding + bottomPadding)
     margins: Theme.overlayMargin
-    padding: Theme.space1
+    padding: 5
 
     // An item moved the row the menu opened from, as 上移 moves a rule: the row's control
     // now shows its neighbour, so focus goes back to `item`, where the row is now, instead
@@ -185,14 +185,15 @@ Menu {
 
         OverlayShadow {
             anchors.fill: parent
+            radius: Theme.radiusLg
         }
 
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radiusMd
-            color: Theme.surface
-            border.width: 1
-            border.color: Theme.border
+            radius: Theme.radiusLg
+            color: Theme.menu
+            border.width: 0.5
+            border.color: Theme.overlayLine
         }
     }
 }

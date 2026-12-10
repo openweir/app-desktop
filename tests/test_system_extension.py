@@ -24,7 +24,7 @@ def test_deactivation_confirms_and_keeps_profiles_settings_and_credentials(
     host = models.host
     assert isinstance(host, SimulatedHost)
     qtbot.waitUntil(lambda: models.overview.property("connected"))
-    models.shell.setPage("settings")
+    loaded.show_settings("advanced")
     button = loaded.item(
         lambda item: kind(item) == "AppButton" and item.property("text") in ("停用…", "Deactivate…")
     )
@@ -143,5 +143,5 @@ def test_other_hosts_do_not_offer_extension_maintenance(qtbot: QtBot, loaded: Lo
     assert not models.system_extension.property("available")
     models.system_extension.deactivate()
     assert host.deactivations == 0
-    models.shell.setPage("settings")
+    loaded.show_settings("advanced")
     assert not loaded.overlay_items(lambda item: item.property("text") in ("停用…", "Deactivate…"))

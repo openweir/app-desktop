@@ -742,7 +742,6 @@ def test_google_drive_signs_in_backs_up_and_signs_out(
     set_up(machine, served, tmp_path)
 
     assert sign_in(qtbot, machine) == "user@example.com · 上次备份：刚刚 · 成功"
-    assert prop(backup, "googleOn")
     assert not prop(backup, "googleSignInShown")
     assert prop(backup, "googleMenuShown")
     assert prop(backup, "cloudReady")
@@ -766,7 +765,7 @@ def test_google_drive_signs_in_backs_up_and_signs_out(
     backup.signOutGoogle()
     assert prop(backup, "googleStatus") == "正在退出登录…"
     assert wait_google(qtbot, machine) == "未登录"
-    assert not prop(backup, "googleOn")
+    assert prop(backup, "googleSignInShown")
     assert not prop(backup, "cloudReady")
     assert machine.credentials.secrets == {}
     assert len(google.revoked) == 1
@@ -906,6 +905,12 @@ def test_icloud_and_google_drive_together(
 
 
 # -- the settings page -------------------------------------------------------------------------
+def backup_settings(loaded: Loaded) -> None:
+    """Show the settings page's 高级 tab, where 备份与同步 is."""
+    loaded.view_models.shell.setPage("settings")
+    loaded.item(lambda i: kind(i) == "SettingsPage").setProperty("tab", "advanced")
+
+
 def shown_texts(root: Any) -> set[str]:
     return {
         text
@@ -915,7 +920,7 @@ def shown_texts(root: Any) -> set[str]:
 
 
 def test_the_group_and_the_restore_dialog(qtbot: QtBot, loaded: Loaded, tmp_path: Path) -> None:
-    loaded.view_models.shell.setPage("settings")
+    backup_settings(loaded)
     shown = shown_texts(loaded.window.contentItem())
     assert {"备份与同步", "导出到文件", "从文件恢复"} <= shown
     assert not any("加密" in text for text in shown)  # no special warning (D30)
@@ -970,8 +975,9 @@ def icloud_window(
         (window,) = engine.rootObjects()
         assert isinstance(window, QQuickWindow)
         view_models.start()
-        view_models.shell.setPage("settings")
-        yield Loaded(view_models, engine, window, warnings), icloud
+        shown = Loaded(view_models, engine, window, warnings)
+        backup_settings(shown)
+        yield shown, icloud
     finally:
         view_models.shutdown()
         for root in engine.rootObjects():
@@ -1054,8 +1060,9 @@ def google_window(
         (window,) = engine.rootObjects()
         assert isinstance(window, QQuickWindow)
         view_models.start()
-        view_models.shell.setPage("settings")
-        yield Loaded(view_models, engine, window, warnings), google
+        shown = Loaded(view_models, engine, window, warnings)
+        backup_settings(shown)
+        yield shown, google
     finally:
         view_models.shutdown()
         for root in engine.rootObjects():

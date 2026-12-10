@@ -71,21 +71,18 @@ from openweir.models.provider.types import (
     PROVIDER_UNREACHABLE,
     TWO_FACTOR_TOTP,
     AccountSummary,
-    OrderSummary,
     Probe,
     ProviderApi,
     ProviderError,
     ProviderRecord,
     ProviderRemoval,
     ProviderState,
-    PublicPlan,
     RemoteSubscription,
     Session,
     SignedIn,
     SignInOptions,
     Site,
     TwoFactorChallenge,
-    Wallet,
 )
 from openweir.models.routing import MODE_PLAN, MODE_PROFILE
 
@@ -715,30 +712,6 @@ class Accounts:
         await asyncio.to_thread(self._store.save_subscriptions, {profile_id: subscription})
 
     # -- billing ----------------------------------------------------------------------------
-    async def wallet(self, provider_id: str) -> Wallet:
-        record = self._record(provider_id)
-        wallet = await self._call(record, lambda token: self._api.wallet(record.origin, token))
-        if wallet.user_id and wallet.user_id != record.user_id:
-            raise ProviderError(PROVIDER_BAD_RESPONSE, "the wallet of another user")
-        return wallet
-
-    async def plans(self, provider_id: str) -> tuple[PublicPlan, ...]:
-        record = self._record(provider_id)
-        try:
-            token = await self._token(record)
-        except ProfileError:
-            # Plans are public: without a session they are the plans everyone sees.
-            return await self._api.plans(record.origin, None)
-        try:
-            return await self._api.plans(record.origin, token.token)
-        except ProviderError as error:
-            await self._refused(record, token, error)
-            raise
-
-    async def orders(self, provider_id: str, limit: int = 5) -> tuple[OrderSummary, ...]:
-        record = self._record(provider_id)
-        return await self._call(record, lambda token: self._api.orders(record.origin, token, limit))
-
     async def set_auto_renew(
         self, provider_id: str, remote_id: int, enabled: bool
     ) -> RemoteSubscription:

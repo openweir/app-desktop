@@ -81,20 +81,11 @@ def test_my_plan_then_the_subscriptions_rules(app: App) -> None:
         ]
         assert [o["label"] for o in app.prop(plan_rules, "targetOptions")][2:4] == ["香港", "日本"]
         app.screenshot("routing-plan")
-        # The proxies page names each node's subscription and folds the region groups.
-        vm.shell.setPage("proxies")
-        app.until(lambda: app.prop(vm.proxies, "showSource"))
-        app.until(lambda: len(app.rows_of(vm.proxies, "groups")) == 4)
-        groups = [(g.name, g.header) for g in app.rows_of(vm.proxies, "groups")]
-        assert groups == [
-            ("节点选择", False),
-            ("自动选择", False),
-            ("地区", True),
-            ("GLOBAL", False),
-        ]
-        vm.proxies.toggleRegions()
-        vm.proxies.selectGroup("🇯🇵 日本")
-        app.until(lambda: [n.source for n in app.rows_of(vm.proxies, "nodes")] == ["airport"])
+        # The server panel lists the plan's groups, its region groups among them.
+        vm.shell.setPage("home")
+        app.until(lambda: app.panel_groups() == ["节点选择", "自动选择", "🇭🇰 香港", "🇯🇵 日本"])
+        vm.proxies.toggleGroup("🇯🇵 日本")
+        app.until(lambda: [n.region for n in app.panel("🇯🇵 日本")] == ["JP"])
         app.screenshot("proxies-plan")
         vm.shell.setPage("routing")
 
@@ -109,7 +100,7 @@ def test_my_plan_then_the_subscriptions_rules(app: App) -> None:
         assert app.rows_of(plan_rules, "rows")[0].target == "日本"
 
         # 4. A new connection goes to Japan's node, and the connections page names the entry.
-        vm.shell.setPage("connections")
+        vm.shell.setPage("activity")
         node_b_before = tunnels(network.node_b, network.proxied)
         url = f"http://localhost:{network.proxied.port}/slow?seconds=4"
         slow = app.stream_url(url)

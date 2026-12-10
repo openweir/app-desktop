@@ -11,15 +11,17 @@ Item {
     id: page
 
     required property LogsViewModel logs
+    // The 活动 page's tabs, at the header's end.
+    property Component switcher
 
     // The search and the level filter share the header row while it has room for them
     // beside the title and status; otherwise they get a row of their own under it.
-    readonly property bool filtersInHeader: header.keepsTitleRoom(filters.implicitWidth + Theme.space2 + actions.implicitWidth)
+    readonly property bool filtersInHeader: header.keepsTitleRoom(filters.implicitWidth + 2 * Theme.space2 + actions.implicitWidth + tabSlot.implicitWidth)
     readonly property var levelColors: ({
             "debug": Theme.textMuted,
-            "info": Theme.info,
-            "warning": Theme.warning,
-            "error": Theme.danger
+            "info": Theme.infoText,
+            "warning": Theme.warningText,
+            "error": Theme.dangerText
         })
 
     function scrollBy(delta: real) {
@@ -40,9 +42,9 @@ Item {
             id: header
 
             Layout.fillWidth: true
-            title: qsTr("日志")
+            title: qsTr("活动")
             detail: page.logs.status
-            detailColor: page.logs.statusTone === "danger" ? Theme.danger : page.logs.statusTone === "warning" ? Theme.warning : Theme.textMuted
+            detailColor: page.logs.statusTone === "danger" ? Theme.dangerText : page.logs.statusTone === "warning" ? Theme.warningText : Theme.textMuted
 
             Item {
                 id: headerSlot
@@ -88,6 +90,12 @@ Item {
                         exportDialog.open()
                     }
                 }
+            }
+
+            Loader {
+                id: tabSlot
+
+                sourceComponent: page.switcher
             }
         }
 

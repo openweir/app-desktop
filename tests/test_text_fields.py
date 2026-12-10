@@ -25,7 +25,7 @@ RANGE_ERROR = "端口应在 1024–65535 之间"  # noqa: RUF001 - the UI's copy
 
 
 def port_field(qtbot: QtBot, loaded: Loaded) -> QQuickItem:
-    loaded.view_models.shell.setPage("settings")
+    loaded.show_settings("connection")
     content = loaded.window.contentItem()
     qtbot.waitUntil(lambda: find(content, lambda i: i.objectName() == "portField") is not None)
     return loaded.item(lambda i: i.objectName() == "portField")

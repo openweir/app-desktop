@@ -3,12 +3,16 @@ the mixed port, and the profiles the tests import."""
 
 from __future__ import annotations
 
+import asyncio
 import http.client
+import io
 import os
 import socket
 import subprocess
+import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -139,7 +143,29 @@ class App:
 
     # -- waiting and reading -----------------------------------------------------------------
     def until(self, test: Callable[[], object], timeout: int = WAIT_MS) -> None:
-        self.qtbot.waitUntil(lambda: bool(test()), timeout=timeout)
+        try:
+            self.qtbot.waitUntil(lambda: bool(test()), timeout=timeout)
+        except TimeoutError:
+            print(self._where_everything_is(), file=sys.stderr)
+            raise
+
+    def _where_everything_is(self) -> str:
+        """Each thread's stack and the coroutines still running, for a wait that gave up: they
+        tell a blocked asyncio thread from work that never came back."""
+        names = {thread.ident: thread.name for thread in threading.enumerate()}
+        parts = [
+            f"--- thread {names.get(ident, ident)}\n" + "".join(traceback.format_stack(frame))
+            for ident, frame in sys._current_frames().items()
+        ]
+        try:
+            tasks = list(asyncio.all_tasks(self.view_models.runner.loop))
+        except RuntimeError:  # the set changed while it was read
+            tasks = []
+        for task in tasks:
+            stack = io.StringIO()
+            task.print_stack(file=stack)
+            parts.append(f"--- {stack.getvalue()}")
+        return "\n".join(parts)
 
     @staticmethod
     def prop(view_model: QObject, name: str) -> Any:
@@ -203,9 +229,12 @@ class App:
         assert self.prop(overview, "connected"), self.prop(overview, "connectionDetail")
 
     def curl(self, url: str) -> str:
-        """The body fetched through the mixed port, or curl's error."""
+        """The body fetched through the mixed port, or curl's error. Through it for every
+        host: curl would otherwise go straight to the hosts a developer's NO_PROXY names,
+        which often include 127.0.0.1 and localhost."""
+        proxy = f"http://127.0.0.1:{self.mixed_port}"
         done = subprocess.run(
-            ["curl", "-sS", "--max-time", "5", "-x", f"http://127.0.0.1:{self.mixed_port}", url],
+            ["curl", "-sS", "--max-time", "5", "--noproxy", "", "-x", proxy, url],
             capture_output=True,
             text=True,
             check=False,

@@ -3,9 +3,9 @@ import QtQuick
 import Qt.labs.platform as Platform
 import OpenWeir
 
-// The tray icon and its menu: the tunnel's state, connect or disconnect, the outbound mode,
-// the window, and quitting OpenWeir, which disconnects first (D41). A native menu, so it
-// follows the platform's look rather than DESIGN.md's in-window menus.
+// The tray icon and its menu: the tunnel's state, connect or disconnect, the mode, the window,
+// and quitting OpenWeir, which disconnects first (D41). A native menu, so it follows the
+// platform's look rather than DESIGN.md's in-window menus.
 Platform.SystemTrayIcon {
     id: tray
 
@@ -27,13 +27,21 @@ Platform.SystemTrayIcon {
             tray.showWindow()
     }
 
+    // As the boards' tray menus (DESIGN.md "托盘图标"): the state and the exit, what it runs
+    // with, connect or disconnect, the three modes, the window, quitting.
     menu: Platform.Menu {
+        id: trayMenu
+
         Platform.MenuItem {
-            text: tray.overview.statusTitle
+            text: tray.overview.connected && tray.overview.nodeName !== "—" ? qsTr("%1 · %2").arg(tray.overview.statusTitle).arg(tray.overview.nodeName) : tray.overview.statusTitle
             enabled: false
         }
 
-        Platform.MenuSeparator {}
+        Platform.MenuItem {
+            visible: tray.overview.connected
+            text: [tray.overview.modeOptions.find(m => m.value === tray.overview.mode)?.label ?? "", tray.overview.nodeDelay, tray.overview.uptime].filter(part => part !== "").join(" · ")
+            enabled: false
+        }
 
         Platform.MenuItem {
             text: tray.overview.connectLabel
@@ -42,35 +50,31 @@ Platform.SystemTrayIcon {
             onTriggered: tray.overview.toggleConnection()
         }
 
-        Platform.Menu {
-            id: modeMenu
+        Platform.MenuSeparator {}
 
-            title: qsTr("出站模式")
-            enabled: tray.overview.connected && !tray.overview.busy
+        Platform.MenuItemGroup {
+            id: modes
+        }
 
-            Platform.MenuItemGroup {
-                id: modes
-            }
+        Instantiator {
+            model: tray.overview.modeOptions
+            onObjectAdded: (index, object) => trayMenu.insertItem(4 + index, object)
+            onObjectRemoved: (index, object) => trayMenu.removeItem(object)
 
-            Instantiator {
-                model: tray.overview.modeOptions
-                onObjectAdded: (index, object) => modeMenu.insertItem(index, object)
-                onObjectRemoved: (index, object) => modeMenu.removeItem(object)
+            delegate: Platform.MenuItem {
+                id: modeItem
 
-                delegate: Platform.MenuItem {
-                    id: modeItem
+                required property var modelData
 
-                    required property var modelData
-
-                    text: modeItem.modelData.label
-                    checkable: true
-                    group: modes
-                    checked: modeItem.modelData.value === tray.overview.mode
-                    onTriggered: {
-                        tray.overview.setMode(modeItem.modelData.value)
-                        // Triggering checked it; the mode the core reports decides again.
-                        checked = Qt.binding(() => modeItem.modelData.value === tray.overview.mode)
-                    }
+                text: modeItem.modelData.label
+                checkable: true
+                group: modes
+                enabled: tray.overview.connected && !tray.overview.busy
+                checked: modeItem.modelData.value === tray.overview.mode
+                onTriggered: {
+                    tray.overview.setMode(modeItem.modelData.value)
+                    // Triggering checked it; the mode the core reports decides again.
+                    checked = Qt.binding(() => modeItem.modelData.value === tray.overview.mode)
                 }
             }
         }
@@ -78,11 +82,9 @@ Platform.SystemTrayIcon {
         Platform.MenuSeparator {}
 
         Platform.MenuItem {
-            text: qsTr("打开主窗口")
+            text: qsTr("显示主窗口")
             onTriggered: tray.showWindow()
         }
-
-        Platform.MenuSeparator {}
 
         Platform.MenuItem {
             text: qsTr("退出 OpenWeir")

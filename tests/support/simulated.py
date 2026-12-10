@@ -597,6 +597,8 @@ class SimulatedHost:
             ),
             "全球直连": _Group("Selector", ["DIRECT", "节点选择"], "DIRECT"),
         }
+        # The group 全局 sends everything through, which the core lists last (_with_global).
+        self._global = _Group("Selector", [], "节点选择")
         lasting = LASTING
         if long_names:
             first = next(iter(LONG_NODES))
@@ -843,10 +845,15 @@ class SimulatedHost:
             )
         self._system_proxy = enabled
 
+    def _with_global(self) -> dict[str, _Group]:
+        """The groups and GLOBAL after them, which holds DIRECT, every group and every node."""
+        self._global.members = ["DIRECT", *self._groups, *self._nodes]
+        return {**self._groups, "GLOBAL": self._global}
+
     async def list_groups(self) -> list[ProxyGroup]:
         return [
             ProxyGroup(name, group.type, group.now, tuple(self._proxy(m) for m in group.members))
-            for name, group in self._groups.items()
+            for name, group in self._with_global().items()
         ]
 
     async def list_rules(self) -> list[Rule]:
@@ -868,7 +875,7 @@ class SimulatedHost:
         return rules
 
     async def select_proxy(self, group: str, proxy: str) -> None:
-        target = self._groups.get(group)
+        target = self._with_global().get(group)
         if target is None or target.type != "Selector":
             raise HostError("invalid_request", f"{group} is not a selector group")
         if proxy not in target.members:
@@ -876,7 +883,8 @@ class SimulatedHost:
         target.now = proxy
 
     async def health_check(self, group: str, test: str = "http") -> None:
-        if group not in self._groups:
+        groups = self._with_global()
+        if group not in groups:
             raise HostError("invalid_request", f"unknown group {group}")
         if test not in DELAY_TESTS:
             raise HostError("invalid_request", f"unknown delay test {test}")
@@ -884,14 +892,14 @@ class SimulatedHost:
         if test == "tcp":
             # A handshake takes one of the three or so round trips of a URL test. Groups go
             # through the node they use now; nothing lets a group choose again (D32).
-            for member in self._groups[group].members:
+            for member in groups[group].members:
                 name = self._final(member)
                 if name in self._nodes and self._nodes[name][0] in TCP_TYPES:
                     base = self._nodes[name][1]
                     delay = max(5, base // 3 + self._random.randint(-8, 8)) if base else 0
                     self._tcp_delays[name] = delay
             return
-        for name in self._groups[group].members:
+        for name in groups[group].members:
             if name in self._nodes and self._delays[name]:
                 base = self._nodes[name][1]
                 self._delays[name] = max(20, base + self._random.randint(-25, 25))
@@ -1126,6 +1134,12 @@ class SimulatedHost:
         if target not in self._groups:
             return (target,)
         return (target, self._final(target))
+
+
+async def offline_flags(url: str) -> bytes:
+    """The regions' flags in the simulated world, which never reaches jsDelivr or GitHub: the
+    panel shows the flags already on disk and the codes for the rest."""
+    raise OSError(f"offline: {url}")
 
 
 class SimulatedFetcher:

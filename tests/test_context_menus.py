@@ -154,11 +154,11 @@ def test_a_fields_menu_offers_what_its_state_allows(qtbot: QtBot, editors: Edito
         ("粘贴", True),
         ("全选", True),
     ]
-    # The menu's corner is at the pointer, and it sizes as DESIGN.md's menu: 4px around
-    # 32px items, two separators of 1px with 4px above and below.
+    # The menu's corner is at the pointer, and it sizes as DESIGN.md's menu: 5px around
+    # 24px items, two separators of 1px with 4px above and below.
     box = menu_box(window)
     assert (box.x(), box.y()) == (point.x(), point.y())
-    assert box.height() == 2 * 4 + 6 * 32 + 2 * 9
+    assert box.height() == 2 * 5 + 6 * 24 + 2 * 9
     assert box.width() >= 180
     # The field keeps its selection while the menu has the focus.
     assert field.property("selectedText") == "93"
@@ -198,7 +198,7 @@ def test_a_read_only_editor_copies_only(qtbot: QtBot, editors: Editors) -> None:
 
     right_click(qtbot, window, editors.viewer, QPointF(60, 20))
     assert shown_items(window) == [("复制", True), ("全选", True)]
-    assert menu_box(window).height() == 2 * 4 + 2 * 32  # no separators
+    assert menu_box(window).height() == 2 * 5 + 2 * 24  # no separators
 
 
 @pytest.mark.usefixtures("clipboard")

@@ -2,7 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
-// 2–4 mutually exclusive options: segmented-track and segmented-item(-selected). Screen
+// 2–3 mutually exclusive options of equal width, as capsules: segmented-track and
+// segmented-item(-selected). Screen
 // readers hear a group of radio buttons; a switch between views of the same content is a
 // tab list instead, with Accessible.role PageTabList and `segmentRole` PageTab, whose
 // selected segment is the selected tab (DESIGN.md "分段控件", "读屏").
@@ -16,9 +17,20 @@ Rectangle {
     property int segmentRole: Accessible.RadioButton
     signal picked(string value)
 
-    implicitWidth: row.implicitWidth + 4
-    implicitHeight: Theme.controlSm + 4
-    radius: Theme.radiusSm
+    // Whether the control is stretched to a width of its own (Layout.fillWidth), which its
+    // segments then share; otherwise each takes the widest segment's width.
+    property bool fill: false
+    readonly property real widest: {
+        let widest = 0
+        for (let i = 0; i < segments.count; i++)
+            widest = Math.max(widest, (segments.itemAt(i) as Segment)?.implicitWidth ?? 0)
+        return widest
+    }
+    readonly property real segmentWidth: fill && segments.count > 0 ? Math.max(widest, (width - 4 - 2 * (segments.count - 1)) / segments.count) : widest
+
+    implicitWidth: segments.count * widest + 2 * Math.max(0, segments.count - 1) + 4
+    implicitHeight: Theme.controlMd
+    radius: height / 2
     color: Theme.controlTrack
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.Grouping
@@ -45,7 +57,7 @@ Rectangle {
         x: row.x + (segment?.x ?? 0)
         y: row.y
         width: segment?.width ?? 0
-        height: Theme.controlSm
+        height: row.height
 
         Behavior on x {
             enabled: selection.placed
@@ -69,14 +81,14 @@ Rectangle {
             anchors.fill: parent
             anchors.topMargin: 1
             anchors.bottomMargin: -1
-            radius: Theme.radiusXs
+            radius: height / 2
             color: Theme.shadowSegment
         }
 
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radiusXs
-            color: Theme.surface
+            radius: height / 2
+            color: Theme.controlThumb
         }
     }
 
@@ -84,6 +96,7 @@ Rectangle {
         id: row
 
         anchors.centerIn: parent
+        spacing: 2
         onPositioningComplete: selection.placed = selection.segment !== null
 
         Repeater {
@@ -100,7 +113,11 @@ Rectangle {
         required property var modelData
         readonly property bool selected: modelData.value === root.current
 
-        implicitHeight: Theme.controlSm
+        width: root.segmentWidth
+        // As wide as its label in the selected weight, whether selected or not: a new choice
+        // changes no segment's width, and the block slides between segments that stay put.
+        implicitWidth: Math.ceil(selectedLabel.advanceWidth) + leftPadding + rightPadding
+        implicitHeight: Theme.controlMd - 4
         leftPadding: Theme.space3
         rightPadding: Theme.space3
         checked: selected  // what screen readers hear; clicking does not toggle it
@@ -112,17 +129,26 @@ Rectangle {
                 root.picked(modelData.value)
         }
 
+        TextMetrics {
+            id: selectedLabel
+
+            font.family: Fonts.resolve(Theme.type.labelSmStrong.fontFamily)
+            font.pixelSize: Theme.type.labelSmStrong.fontSize
+            font.weight: Theme.type.labelSmStrong.fontWeight
+            text: segment.modelData.label
+        }
+
         contentItem: UiText {
             text: segment.modelData.label
             role: segment.selected ? Theme.type.labelSmStrong : Theme.type.labelSm
-            color: segment.selected ? Theme.text : Theme.textTertiary
+            color: Theme.text
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
 
         background: Item {
             FocusRing {
-                targetRadius: Theme.radiusXs
+                targetRadius: height / 2
                 visible: segment.visualFocus
             }
         }

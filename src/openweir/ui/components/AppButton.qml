@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// button-primary, button-secondary, button-compact and button-destructive (confirmation
-// dialogs only).
+// Capsule buttons (DESIGN.md "按钮"): button-primary, button-secondary, button-small
+// ("compact"), button-large and button-destructive (confirmation dialogs only).
 Button {
     id: control
 
@@ -10,9 +10,10 @@ Button {
     readonly property bool primary: variant === "primary"
     readonly property bool compact: variant === "compact"
     readonly property bool destructive: variant === "destructive"
+    property bool large: false
 
-    implicitHeight: compact ? Theme.controlSm : Theme.controlMd
-    leftPadding: compact ? Theme.space3 : 14
+    implicitHeight: compact ? Theme.controlSm : large ? Theme.controlLg : Theme.controlMd
+    leftPadding: compact ? 10 : large ? 18 : 13
     rightPadding: leftPadding
     topPadding: 0
     bottomPadding: 0
@@ -24,7 +25,7 @@ Button {
     contentItem: Text {
         text: control.text
         font: control.font
-        color: control.primary ? Theme.textOnPrimary : control.destructive ? Theme.danger : Theme.text
+        color: control.primary ? Theme.textOnPrimary : control.destructive ? Theme.dangerText : Theme.text
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
@@ -32,15 +33,13 @@ Button {
 
     background: Rectangle {
         implicitWidth: 56
-        radius: Theme.radiusSm
+        radius: height / 2
         color: control.primary
             ? (control.down ? Theme.primaryPressed : control.hovered ? Theme.primaryHover : Theme.primary)
-            : (control.down ? Theme.surfaceSelected : control.hovered ? Theme.surfaceSubtle : Theme.surface)
-        border.width: control.primary ? 0 : 1
-        border.color: Theme.borderButton
+            : Shade.press(Theme.controlTrack, control.down ? 2 : control.hovered ? 1 : 0)
 
         FocusRing {
-            targetRadius: Theme.radiusSm
+            targetRadius: height / 2
             visible: control.visualFocus
         }
     }

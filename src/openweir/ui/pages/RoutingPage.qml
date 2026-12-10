@@ -100,9 +100,9 @@ ScrollView {
             Layout.topMargin: Theme.titlebarPageTop
             Layout.leftMargin: Theme.pageX
             Layout.rightMargin: Theme.pageX
-            title: qsTr("分流")
+            title: qsTr("规则")
             detail: page.routing.summary
-            detailColor: page.routing.hasError ? Theme.danger : Theme.textMuted
+            detailColor: page.routing.hasError ? Theme.dangerText : Theme.textMuted
             undoText: page.routing.undoText
             undoName: page.routing.undoName
             onUndoRequested: page.routing.undo()
@@ -228,7 +228,7 @@ ScrollView {
                 visible: text !== ""
                 text: page.routing.transfer.error
                 role: Theme.type.caption
-                color: Theme.danger
+                color: Theme.dangerText
                 wrapMode: Text.Wrap
             }
 

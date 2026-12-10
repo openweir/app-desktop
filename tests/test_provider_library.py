@@ -691,13 +691,8 @@ def test_a_providers_profile_keeps_its_name_and_has_no_link(scene: Scene) -> Non
     assert scene.own(7).auto_update_hours == 6
 
 
-def test_wallet_plans_orders_and_auto_renew(scene: Scene) -> None:
+def test_auto_renew(scene: Scene) -> None:
     pid = scene.sign_in().provider.id
-
-    assert run(lambda: scene.accounts.wallet(pid)).balance == 1500
-    assert [p.id for p in run(lambda: scene.accounts.plans(pid))] == ["pro", "pack-50"]
-    assert [o.id for o in run(lambda: scene.accounts.orders(pid))] == ["o-3", "o-1"]
-
     run(lambda: scene.accounts.sync(pid))
     assert scene.requests("config") == 1
     renewed = run(lambda: scene.accounts.set_auto_renew(pid, 7, True))
@@ -709,11 +704,6 @@ def test_wallet_plans_orders_and_auto_renew(scene: Scene) -> None:
     # sync after it downloads nothing.
     run(lambda: scene.accounts.sync(pid))
     assert scene.requests("config") == 1
-
-    # Plans are public: they still show once the session is refused.
-    scene.provider.revoke()
-    assert failure(lambda: scene.accounts.wallet(pid)).code == types.PROVIDER_SIGN_IN_REQUIRED
-    assert len(run(lambda: scene.accounts.plans(pid))) == 2
 
 
 # -- signing out ----------------------------------------------------------------------------------

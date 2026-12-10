@@ -152,7 +152,7 @@ ColumnLayout {
                                             visible: groupRow.warning !== ""
                                             text: " · " + groupRow.warning
                                             role: Theme.type.caption
-                                            color: Theme.warning
+                                            color: Theme.warningText
                                             elide: Text.ElideRight
                                         }
                                     }

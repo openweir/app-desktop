@@ -6,6 +6,6 @@ Rectangle {
     implicitWidth: 8
     implicitHeight: 8
     radius: 4
-    color: running ? Theme.success : Theme.textMuted
+    color: running ? Theme.success : Theme.neutral
     Accessible.ignored: true
 }

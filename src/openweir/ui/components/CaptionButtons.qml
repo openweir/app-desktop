@@ -25,7 +25,7 @@ Row {
         readonly property bool held: down || systemDown
 
         width: Theme.captionButtonWidth
-        height: Theme.titlebarHeight
+        height: Theme.captionButtonHeight
         padding: 0
         // Tab reaches the buttons; a click leaves the focus where it was.
         focusPolicy: Qt.TabFocus

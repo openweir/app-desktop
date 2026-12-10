@@ -76,7 +76,7 @@ ColumnLayout {
         visible: !field.acceptableInput
         text: qsTr("更新间隔必须为正整数小时")
         role: Theme.type.caption
-        color: Theme.danger
+        color: Theme.dangerText
         wrapMode: Text.Wrap
     }
 }

@@ -216,26 +216,72 @@
     </message>
 </context>
 <context>
-    <name>AccountPage</name>
+    <name>AccountViewModel</name>
     <message>
-        <source>账户</source>
-        <translation>Account</translation>
+        <source>{account} · 正在同步…</source>
+        <translation>{account} · Syncing…</translation>
     </message>
     <message>
-        <source>服务商</source>
-        <translation>Provider</translation>
+        <source>{account} · {state}</source>
+        <translation>{account} · {state}</translation>
     </message>
     <message>
-        <source>账户的更多操作</source>
-        <translation>More account actions</translation>
+        <source>{account} · 上次同步 {ago}</source>
+        <translation>{account} · Last synced {ago}</translation>
     </message>
     <message>
-        <source>当前订阅</source>
-        <translation>Current subscription</translation>
+        <source>{account} · 未能同步</source>
+        <translation>{account} · Couldn’t sync</translation>
+    </message>
+    <message>
+        <source>长期有效</source>
+        <translation>Never expires</translation>
+    </message>
+    <message>
+        <source>不重置</source>
+        <translation>No reset</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 台在线 · 不限台数</source>
+        <translation>
+            <numerusform>%n online · no device limit</numerusform>
+            <numerusform>%n online · no device limit</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>{online} / {limit} 台在线</source>
+        <translation>{online} / {limit} online</translation>
+    </message>
+    <message>
+        <source>退出「{name}」？</source>
+        <translation>Sign out of “{name}”?</translation>
+    </message>
+    <message>
+        <source>{used} · 不限流量</source>
+        <translation>{used} · unlimited</translation>
+    </message>
+</context>
+<context>
+    <name>AccountsPage</name>
+    <message>
+        <source>账号</source>
+        <translation>Accounts</translation>
     </message>
     <message>
         <source>正在读取…</source>
         <translation>Loading…</translation>
+    </message>
+    <message>
+        <source>添加服务商</source>
+        <translation>Add provider</translation>
+    </message>
+    <message>
+        <source>%1 的更多操作</source>
+        <translation>More actions for %1</translation>
+    </message>
+    <message>
+        <source>当前订阅</source>
+        <translation>Current subscription</translation>
     </message>
     <message>
         <source>重新登录…</source>
@@ -286,92 +332,28 @@
         <translation>Subscriptions of this account (%1)</translation>
     </message>
     <message>
-        <source> · %1</source>
-        <translation> · %1</translation>
-    </message>
-    <message>
-        <source>使用中</source>
-        <translation>In use</translation>
-    </message>
-    <message>
-        <source>使用</source>
-        <translation>Use</translation>
-    </message>
-    <message>
-        <source>使用 %1</source>
-        <translation>Use %1</translation>
-    </message>
-    <message>
-        <source>续费 %1</source>
-        <translation>Renew %1</translation>
-    </message>
-    <message>
-        <source>钱包</source>
-        <translation>Wallet</translation>
-    </message>
-    <message>
-        <source>余额</source>
-        <translation>Balance</translation>
-    </message>
-    <message>
-        <source>积分</source>
-        <translation>Points</translation>
-    </message>
-    <message>
-        <source>等级</source>
-        <translation>Level</translation>
-    </message>
-    <message>
-        <source>充值</source>
-        <translation>Top up</translation>
-    </message>
-    <message>
-        <source>明细</source>
-        <translation>History</translation>
-    </message>
-    <message>
-        <source>钱包明细</source>
-        <translation>Wallet history</translation>
-    </message>
-    <message>
-        <source>套餐</source>
-        <translation>Plans</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source> · </source>
-        <translation> · </translation>
-    </message>
-    <message>
-        <source>已售罄</source>
-        <translation>Sold out</translation>
-    </message>
-    <message>
-        <source>选购</source>
-        <translation>Buy</translation>
-    </message>
-    <message>
-        <source>选购 %1</source>
-        <translation>Buy %1</translation>
-    </message>
-    <message>
-        <source>订单</source>
-        <translation>Orders</translation>
-    </message>
-    <message>
-        <source>去支付</source>
-        <translation>Pay</translation>
-    </message>
-    <message>
-        <source>去支付 %1</source>
-        <translation>Pay for %1</translation>
+        <source>此账户的订阅</source>
+        <translation>Subscriptions of this account</translation>
     </message>
     <message>
         <source>账户与安全</source>
         <translation>Account and security</translation>
+    </message>
+    <message>
+        <source>用户中心</source>
+        <translation>User center</translation>
+    </message>
+    <message>
+        <source>购买套餐、充值和订单都在服务商的用户中心</source>
+        <translation>Plans, top-ups and orders are in the provider’s user center</translation>
+    </message>
+    <message>
+        <source>打开</source>
+        <translation>Open</translation>
+    </message>
+    <message>
+        <source>打开用户中心</source>
+        <translation>Open the user center</translation>
     </message>
     <message>
         <source>密码与两步验证</source>
@@ -399,184 +381,22 @@
     </message>
 </context>
 <context>
-    <name>AccountViewModel</name>
+    <name>ActivityPage</name>
     <message>
-        <source>正在同步…</source>
-        <translation>Syncing…</translation>
-    </message>
-    <message>
-        <source>需要重新登录 · {site}</source>
-        <translation>Sign-in required · {site}</translation>
+        <source>连接 · %1</source>
+        <translation>Connections · %1</translation>
     </message>
     <message>
-        <source>账户已停用 · {site}</source>
-        <translation>Account disabled · {site}</translation>
+        <source>连接</source>
+        <translation>Connections</translation>
     </message>
     <message>
-        <source>上次同步 {ago}</source>
-        <translation>Last synced {ago}</translation>
+        <source>日志</source>
+        <translation>Logs</translation>
     </message>
     <message>
-        <source>未能同步 · {site}</source>
-        <translation>Couldn’t sync · {site}</translation>
-    </message>
-    <message>
-        <source>{account} · {site}</source>
-        <translation>{account} · {site}</translation>
-    </message>
-    <message>
-        <source>长期有效</source>
-        <translation>Never expires</translation>
-    </message>
-    <message>
-        <source>不重置</source>
-        <translation>No reset</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n 台在线 · 不限台数</source>
-        <translation>
-            <numerusform>%n online · no device limit</numerusform>
-            <numerusform>%n online · no device limit</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>{online} / {limit} 台在线</source>
-        <translation>{online} / {limit} online</translation>
-    </message>
-    <message>
-        <source>退出「{name}」？</source>
-        <translation>Sign out of “{name}”?</translation>
-    </message>
-    <message>
-        <source>{date} 到期</source>
-        <translation>Expires {date}</translation>
-    </message>
-    <message>
-        <source>重新登录后显示</source>
-        <translation>Shown after signing in again</translation>
-    </message>
-    <message>
-        <source>正在读取…</source>
-        <translation>Loading…</translation>
-    </message>
-    <message>
-        <source>{level} · 优惠 {percent}%</source>
-        <translation>{level} · {percent}% off</translation>
-    </message>
-    <message>
-        <source>/ 月</source>
-        <translation>/ month</translation>
-    </message>
-    <message>
-        <source>/ 季</source>
-        <translation>/ quarter</translation>
-    </message>
-    <message>
-        <source>/ 半年</source>
-        <translation>/ 6 months</translation>
-    </message>
-    <message>
-        <source>/ 年</source>
-        <translation>/ year</translation>
-    </message>
-    <message>
-        <source>流量包</source>
-        <translation>Traffic pack</translation>
-    </message>
-    <message>
-        <source>不限流量</source>
-        <translation>Unlimited traffic</translation>
-    </message>
-    <message>
-        <source>每月 {size}</source>
-        <translation>{size} a month</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n 台设备</source>
-        <translation>
-            <numerusform>%n device</numerusform>
-            <numerusform>%n devices</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>不限设备</source>
-        <translation>Unlimited devices</translation>
-    </message>
-    <message>
-        <source>新购</source>
-        <translation>New purchase</translation>
-    </message>
-    <message>
-        <source>续费</source>
-        <translation>Renew</translation>
-    </message>
-    <message>
-        <source>更换套餐</source>
-        <translation>Change plan</translation>
-    </message>
-    <message>
-        <source>充值</source>
-        <translation>Top up</translation>
-    </message>
-    <message>
-        <source>月付</source>
-        <translation>Monthly</translation>
-    </message>
-    <message>
-        <source>季付</source>
-        <translation>Quarterly</translation>
-    </message>
-    <message>
-        <source>半年付</source>
-        <translation>Every 6 months</translation>
-    </message>
-    <message>
-        <source>年付</source>
-        <translation>Yearly</translation>
-    </message>
-    <message>
-        <source>一次性</source>
-        <translation>One-time</translation>
-    </message>
-    <message>
-        <source>有名额时自动开通，期限从开通时起算</source>
-        <translation>Opens by itself when a place frees up; the term starts then</translation>
-    </message>
-    <message>
-        <source>已超时</source>
-        <translation>Timed out</translation>
-    </message>
-    <message>
-        <source>待支付</source>
-        <translation>Awaiting payment</translation>
-    </message>
-    <message>
-        <source>已付款待分配</source>
-        <translation>Paid, waiting for a server</translation>
-    </message>
-    <message>
-        <source>已完成</source>
-        <translation>Completed</translation>
-    </message>
-    <message>
-        <source>已取消</source>
-        <translation>Cancelled</translation>
-    </message>
-    <message>
-        <source>已退款</source>
-        <translation>Refunded</translation>
-    </message>
-    <message>
-        <source>{used} · 不限流量</source>
-        <translation>{used} · unlimited</translation>
-    </message>
-    <message>
-        <source>暂无在售的套餐</source>
-        <translation>No plans on sale</translation>
-    </message>
-    <message>
-        <source>没有订单</source>
-        <translation>No orders</translation>
+        <source>活动</source>
+        <translation>Activity</translation>
     </message>
 </context>
 <context>
@@ -907,6 +727,69 @@
     </message>
 </context>
 <context>
+    <name>ConnectionCard</name>
+    <message>
+        <source>连接</source>
+        <translation>Connection</translation>
+    </message>
+    <message>
+        <source>安装指引…</source>
+        <translation>Setup guide…</translation>
+    </message>
+    <message>
+        <source>接管…</source>
+        <translation>Take over…</translation>
+    </message>
+    <message>
+        <source>改用「%1」</source>
+        <translation>Use “%1”</translation>
+    </message>
+    <message>
+        <source>续费</source>
+        <translation>Renew</translation>
+    </message>
+    <message>
+        <source>模式</source>
+        <translation>Mode</translation>
+    </message>
+    <message>
+        <source>连接中…</source>
+        <translation>Connecting…</translation>
+    </message>
+    <message>
+        <source>正在断开…</source>
+        <translation>Disconnecting…</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>本次 %1</source>
+        <translation>This session %1</translation>
+    </message>
+    <message>
+        <source>断开</source>
+        <translation>Disconnect</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>快速连接</source>
+        <translation>Quick connect</translation>
+    </message>
+    <message>
+        <source>正在连接，%1，取消</source>
+        <translation>Connecting, %1, cancel</translation>
+    </message>
+    <message>
+        <source>已连接，%1，断开</source>
+        <translation>Connected, %1, disconnect</translation>
+    </message>
+</context>
+<context>
     <name>ConnectionDetail</name>
     <message>
         <source>已关闭</source>
@@ -964,8 +847,8 @@
 <context>
     <name>ConnectionsPage</name>
     <message>
-        <source>连接</source>
-        <translation>Connections</translation>
+        <source>活动</source>
+        <translation>Activity</translation>
     </message>
     <message>
         <source>全部关闭</source>
@@ -978,6 +861,14 @@
     <message>
         <source>网络类型</source>
         <translation>Network</translation>
+    </message>
+    <message>
+        <source>实时速率</source>
+        <translation>Live rates</translation>
+    </message>
+    <message>
+        <source>最近 40 秒</source>
+        <translation>Last 40 seconds</translation>
     </message>
     <message>
         <source>活动连接</source>
@@ -1903,6 +1794,29 @@
     </message>
 </context>
 <context>
+    <name>HomePage</name>
+    <message>
+        <source>本期流量</source>
+        <translation>This period</translation>
+    </message>
+    <message>
+        <source>本期流量 %1</source>
+        <translation>This period %1</translation>
+    </message>
+    <message>
+        <source>接管其他用户的隧道？</source>
+        <translation>Take over another user’s tunnel?</translation>
+    </message>
+    <message>
+        <source>另一位用户的连接会断开，隧道改由你使用。需要管理员权限。</source>
+        <translation>The other user is disconnected and the tunnel is yours. This needs administrator rights.</translation>
+    </message>
+    <message>
+        <source>接管</source>
+        <translation>Take over</translation>
+    </message>
+</context>
+<context>
     <name>InfoPatternDialog</name>
     <message>
         <source>节点池设置</source>
@@ -1970,8 +1884,8 @@
 <context>
     <name>LogsPage</name>
     <message>
-        <source>日志</source>
-        <translation>Logs</translation>
+        <source>活动</source>
+        <translation>Activity</translation>
     </message>
     <message>
         <source>继续</source>
@@ -2448,144 +2362,10 @@ prepend-rules:
     </message>
 </context>
 <context>
-    <name>OverviewPage</name>
-    <message>
-        <source>出站</source>
-        <translation>Outbound</translation>
-    </message>
-    <message>
-        <source>连接</source>
-        <translation>Connect</translation>
-    </message>
-    <message>
-        <source>安装指引…</source>
-        <translation>Setup guide…</translation>
-    </message>
-    <message>
-        <source>模式</source>
-        <translation>Mode</translation>
-    </message>
-    <message>
-        <source>当前使用</source>
-        <translation>In use</translation>
-    </message>
-    <message>
-        <source> · </source>
-        <translation> · </translation>
-    </message>
-    <message>
-        <source>续费</source>
-        <translation>Renew</translation>
-    </message>
-    <message>
-        <source>改用「%1」</source>
-        <translation>Use “%1” instead</translation>
-    </message>
-    <message>
-        <source>改用我的方案</source>
-        <translation>Use my plan instead</translation>
-    </message>
-    <message>
-        <source>当前使用 %1，前往分流页</source>
-        <translation>In use: %1. Go to Routing</translation>
-    </message>
-    <message>
-        <source>当前节点 %1，前往代理页切换</source>
-        <translation>Current proxy %1, opens Proxies to switch</translation>
-    </message>
-    <message>
-        <source>流量</source>
-        <translation>Traffic</translation>
-    </message>
-    <message>
-        <source>下载 %1</source>
-        <translation>Download %1</translation>
-    </message>
-    <message>
-        <source>上传 %1</source>
-        <translation>Upload %1</translation>
-    </message>
-    <message>
-        <source>本次 ↓ %1 ↑ %2</source>
-        <translation>Session ↓ %1 ↑ %2</translation>
-    </message>
-    <message>
-        <source>本次下载 %1，上传 %2</source>
-        <translation>Session download %1, upload %2</translation>
-    </message>
-    <message>
-        <source>下载 %1，上传 %2</source>
-        <translation>Download %1, upload %2</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n 秒前</source>
-        <translation>
-            <numerusform>%n second ago</numerusform>
-            <numerusform>%n seconds ago</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>现在</source>
-        <translation>Now</translation>
-    </message>
-    <message>
-        <source>订阅</source>
-        <translation>Subscriptions</translation>
-    </message>
-    <message>
-        <source> · %1</source>
-        <translation> · %1</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>尚未导入订阅</source>
-        <translation>No subscriptions yet</translation>
-    </message>
-    <message>
-        <source>登录服务商</source>
-        <translation>Sign in to a provider</translation>
-    </message>
-    <message>
-        <source>接管其他用户的隧道？</source>
-        <translation>Take over the other user’s tunnel?</translation>
-    </message>
-    <message>
-        <source>另一位用户的连接会断开，隧道改由你使用。需要管理员权限。</source>
-        <translation>The other user’s connection will close and the tunnel will be yours. This needs administrator rights.</translation>
-    </message>
-    <message>
-        <source>管理</source>
-        <translation>Manage</translation>
-    </message>
-    <message>
-        <source>接管</source>
-        <translation>Take over</translation>
-    </message>
-    <message>
-        <source>导入</source>
-        <translation>Import</translation>
-    </message>
-    <message>
-        <source>最近连接</source>
-        <translation>Recent connections</translation>
-    </message>
-    <message>
-        <source>没有活动连接</source>
-        <translation>No active connections</translation>
-    </message>
-    <message>
-        <source>未连接</source>
-        <translation>Not connected</translation>
-    </message>
-</context>
-<context>
     <name>OverviewViewModel</name>
     <message>
-        <source>规则</source>
-        <translation>Rule</translation>
+        <source>智能</source>
+        <translation>Smart</translation>
     </message>
     <message>
         <source>全局</source>
@@ -2716,19 +2496,24 @@ prepend-rules:
         <translation>Follow the system prompts to finish setup, then retry</translation>
     </message>
     <message>
-        <source>节点</source>
-        <translation>Proxy</translation>
+        <source>已保护</source>
+        <translation>Protected</translation>
     </message>
     <message>
-        <source>全部</source>
-        <translation>All</translation>
+        <source>未保护</source>
+        <translation>Unprotected</translation>
     </message>
-    <message numerus="yes">
-        <source>全部 %n 个</source>
-        <translation>
-            <numerusform>All %n</numerusform>
-            <numerusform>All %n</numerusform>
-        </translation>
+    <message>
+        <source>连接中…</source>
+        <translation>Connecting…</translation>
+    </message>
+    <message>
+        <source>流量没有经过代理</source>
+        <translation>Traffic isn’t going through the proxy</translation>
+    </message>
+    <message>
+        <source>正在连接 {place}</source>
+        <translation>Connecting to {place}</translation>
     </message>
 </context>
 <context>
@@ -3251,36 +3036,16 @@ prepend-rules:
         <translation>Import</translation>
     </message>
     <message>
-        <source>全部订阅</source>
-        <translation>All subscriptions</translation>
-    </message>
-    <message>
-        <source>尚未导入订阅</source>
-        <translation>No subscriptions yet</translation>
-    </message>
-    <message>
-        <source>用量</source>
-        <translation>Usage</translation>
-    </message>
-    <message>
         <source>添加</source>
         <translation>Add</translation>
     </message>
     <message>
-        <source>到期</source>
-        <translation>Expires</translation>
+        <source>外部订阅</source>
+        <translation>External subscriptions</translation>
     </message>
     <message>
-        <source>更新</source>
-        <translation>Updated</translation>
-    </message>
-    <message>
-        <source> · </source>
-        <translation> · </translation>
-    </message>
-    <message>
-        <source>%1 的更多操作</source>
-        <translation>More actions for %1</translation>
+        <source>还没有外部订阅</source>
+        <translation>No external subscriptions yet</translation>
     </message>
     <message>
         <source>覆写</source>
@@ -3299,14 +3064,6 @@ prepend-rules:
         <translation>Edit global override</translation>
     </message>
     <message>
-        <source>%1。用量 %2，到期 %3，更新 %4</source>
-        <translation>%1. Usage %2, expires %3, updated %4</translation>
-    </message>
-    <message>
-        <source> · %1</source>
-        <translation> · %1</translation>
-    </message>
-    <message>
         <source>从链接导入…</source>
         <translation>Import from URL…</translation>
     </message>
@@ -3317,54 +3074,6 @@ prepend-rules:
     <message>
         <source>导入节点…</source>
         <translation>Import nodes…</translation>
-    </message>
-    <message>
-        <source>登录服务商…</source>
-        <translation>Sign in to a provider…</translation>
-    </message>
-    <message>
-        <source>编辑信息…</source>
-        <translation>Edit details…</translation>
-    </message>
-    <message>
-        <source>复制订阅链接</source>
-        <translation>Copy subscription URL</translation>
-    </message>
-    <message>
-        <source>编辑覆写…</source>
-        <translation>Edit override…</translation>
-    </message>
-    <message>
-        <source>使用它的规则</source>
-        <translation>Use its rules</translation>
-    </message>
-    <message>
-        <source>不加入节点池</source>
-        <translation>Leave out of node pool</translation>
-    </message>
-    <message>
-        <source>加入节点池</source>
-        <translation>Add to node pool</translation>
-    </message>
-    <message>
-        <source>在网页上续费</source>
-        <translation>Renew on the web</translation>
-    </message>
-    <message>
-        <source>重新登录…</source>
-        <translation>Sign in again…</translation>
-    </message>
-    <message>
-        <source>删除</source>
-        <translation>Delete</translation>
-    </message>
-    <message>
-        <source>退出「%1」</source>
-        <translation>Sign out of “%1”</translation>
-    </message>
-    <message>
-        <source>退出登录</source>
-        <translation>Sign out</translation>
     </message>
     <message>
         <source>导入订阅文件</source>
@@ -3585,21 +3294,9 @@ prepend-rules:
         <source>无法识别的导入链接</source>
         <translation>Unrecognized import link</translation>
     </message>
-    <message>
-        <source>{origin} · 正在更新</source>
-        <translation>{origin} · Updating…</translation>
-    </message>
-    <message>
-        <source>{origin} · {ago}更新</source>
-        <translation>{origin} · Updated {ago}</translation>
-    </message>
-    <message>
-        <source>{date} 到期</source>
-        <translation>Expires {date}</translation>
-    </message>
 </context>
 <context>
-    <name>ProviderSignInDialog</name>
+    <name>ProviderSignInSteps</name>
     <message>
         <source>服务商地址</source>
         <translation>Provider address</translation>
@@ -3728,8 +3425,8 @@ prepend-rules:
         <translation>Enter the code from your authenticator app.</translation>
     </message>
     <message>
-        <source>在服务商的网页上选购套餐后，订阅会出现在订阅页。</source>
-        <translation>Once you buy a plan on the provider’s website, its subscription shows on the Subscriptions page.</translation>
+        <source>在服务商的网页上选购套餐后，订阅会出现在这里。</source>
+        <translation>Buy a plan on the provider’s website, and its subscription shows up here.</translation>
     </message>
     <message numerus="yes">
         <source>将移除它的 %n 份订阅，改用「{successor}」的规则。</source>
@@ -3867,107 +3564,51 @@ prepend-rules:
     </message>
 </context>
 <context>
-    <name>ProxiesPage</name>
-    <message>
-        <source>代理</source>
-        <translation>Proxies</translation>
-    </message>
-    <message>
-        <source>节点排序</source>
-        <translation>Sort proxies</translation>
-    </message>
-    <message>
-        <source>测速中…</source>
-        <translation>Testing…</translation>
-    </message>
-    <message>
-        <source>测速</source>
-        <translation>Test latency</translation>
-    </message>
-    <message>
-        <source>代理组</source>
-        <translation>Proxy groups</translation>
-    </message>
-    <message>
-        <source>%1，%2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message>
-        <source>%1，当前 %2</source>
-        <translation>%1, using %2</translation>
-    </message>
-    <message>
-        <source>已展开</source>
-        <translation>Expanded</translation>
-    </message>
-    <message>
-        <source>已收起</source>
-        <translation>Collapsed</translation>
-    </message>
-    <message>
-        <source>名称</source>
-        <translation>Name</translation>
-    </message>
-    <message>
-        <source>来源</source>
-        <translation>Source</translation>
-    </message>
-    <message>
-        <source>类型</source>
-        <translation>Type</translation>
-    </message>
-    <message>
-        <source>延迟</source>
-        <translation>Latency</translation>
-    </message>
-    <message>
-        <source>%1，延迟 %2</source>
-        <translation>%1, latency %2</translation>
-    </message>
-    <message>
-        <source>%1，%2，延迟 %3</source>
-        <translation>%1, %2, latency %3</translation>
-    </message>
-</context>
-<context>
     <name>ProxiesViewModel</name>
-    <message>
-        <source>配置顺序</source>
-        <translation>Default</translation>
-    </message>
-    <message>
-        <source>名称</source>
-        <translation>Name</translation>
-    </message>
-    <message>
-        <source>延迟</source>
-        <translation>Latency</translation>
-    </message>
     <message numerus="yes">
-        <source>%n 个代理组</source>
+        <source>%n 个节点</source>
         <translation>
-            <numerusform>%n proxy group</numerusform>
-            <numerusform>%n proxy groups</numerusform>
+            <numerusform>%n server</numerusform>
+            <numerusform>%n servers</numerusform>
         </translation>
     </message>
+    <message>
+        <source>全部</source>
+        <translation>All</translation>
+    </message>
     <message numerus="yes">
-        <source>%n 个</source>
+        <source>{region} · %n 个节点</source>
+        <translation>
+            <numerusform>{region} · %n server</numerusform>
+            <numerusform>{region} · %n servers</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>故障转移</source>
+        <translation>Failover</translation>
+    </message>
+    <message>
+        <source>负载均衡</source>
+        <translation>Load balance</translation>
+    </message>
+    <message>
+        <source>延迟最低</source>
+        <translation>Lowest latency</translation>
+    </message>
+    <message>
+        <source>{kind} · 当前 {node}</source>
+        <translation>{kind} · now {node}</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n 个策略组</source>
         <translation>
             <numerusform>%n group</numerusform>
             <numerusform>%n groups</numerusform>
         </translation>
     </message>
     <message>
-        <source>地区</source>
-        <translation>Regions</translation>
-    </message>
-    <message>
-        <source>点击切换</source>
-        <translation>Click to select</translation>
-    </message>
-    <message>
-        <source>由内核按测速结果选择</source>
-        <translation>Chosen automatically by latency</translation>
+        <source>{ago}测速</source>
+        <translation>tested {ago}</translation>
     </message>
 </context>
 <context>
@@ -3983,6 +3624,33 @@ prepend-rules:
     <message>
         <source>重试</source>
         <translation>Retry</translation>
+    </message>
+</context>
+<context>
+    <name>Rail</name>
+    <message>
+        <source>订阅</source>
+        <translation>Subs</translation>
+    </message>
+    <message>
+        <source>首页</source>
+        <translation>Home</translation>
+    </message>
+    <message>
+        <source>规则</source>
+        <translation>Rules</translation>
+    </message>
+    <message>
+        <source>活动</source>
+        <translation>Activity</translation>
+    </message>
+    <message>
+        <source>账号</source>
+        <translation>Accounts</translation>
+    </message>
+    <message>
+        <source>设置</source>
+        <translation>Settings</translation>
     </message>
 </context>
 <context>
@@ -4109,10 +3777,6 @@ prepend-rules:
 </context>
 <context>
     <name>RoutingPage</name>
-    <message>
-        <source>分流</source>
-        <translation>Routing</translation>
-    </message>
     <message>
         <source>分流方式</source>
         <translation>Routing mode</translation>
@@ -4246,14 +3910,6 @@ prepend-rules:
     <message>
         <source>使用「{name}」 · {pool}</source>
         <translation>Using “{name}” · {pool}</translation>
-    </message>
-    <message>
-        <source>「{name}」自带的规则</source>
-        <translation>Rules of “{name}”</translation>
-    </message>
-    <message>
-        <source>未选择</source>
-        <translation>None</translation>
     </message>
     <message>
         <source>「{name}」方案</source>
@@ -4654,6 +4310,49 @@ prepend-rules:
     </message>
 </context>
 <context>
+    <name>ServerPanel</name>
+    <message>
+        <source>连接后可以选择节点</source>
+        <translation>Connect to choose a server</translation>
+    </message>
+    <message>
+        <source>测速中…</source>
+        <translation>Testing…</translation>
+    </message>
+    <message>
+        <source>全部测速</source>
+        <translation>Test all</translation>
+    </message>
+    <message>
+        <source>搜索国家、城市或节点</source>
+        <translation>Search countries, cities or servers</translation>
+    </message>
+    <message>
+        <source>地区</source>
+        <translation>Regions</translation>
+    </message>
+    <message>
+        <source>节点</source>
+        <translation>Servers</translation>
+    </message>
+    <message>
+        <source>连接后显示这份订阅的节点</source>
+        <translation>This subscription’s servers show once connected</translation>
+    </message>
+    <message>
+        <source>直连模式下所有流量不经过代理</source>
+        <translation>In Direct mode, no traffic goes through a proxy</translation>
+    </message>
+    <message>
+        <source>延迟</source>
+        <translation>Latency</translation>
+    </message>
+    <message>
+        <source>&gt;300 / 超时</source>
+        <translation>&gt;300 / timeout</translation>
+    </message>
+</context>
+<context>
     <name>Services</name>
     <message>
         <source>基础</source>
@@ -4716,11 +4415,23 @@ prepend-rules:
     </message>
     <message>
         <source>系统默认绕开隧道的流量也进入隧道，下次连接时生效</source>
-        <translation>Traffic the system keeps out of the tunnel enters it too; takes effect on the next connection</translation>
+        <translation>Tunnels bypassed traffic too, from the next connection</translation>
     </message>
     <message>
         <source>系统代理</source>
         <translation>System proxy</translation>
+    </message>
+    <message>
+        <source>通用</source>
+        <translation>General</translation>
+    </message>
+    <message>
+        <source>连接</source>
+        <translation>Connection</translation>
+    </message>
+    <message>
+        <source>高级</source>
+        <translation>Advanced</translation>
     </message>
     <message>
         <source>开发模式只开放混合端口</source>
@@ -4857,6 +4568,10 @@ prepend-rules:
     <message>
         <source>停用 OpenWeir 的网络扩展</source>
         <translation>Deactivate the OpenWeir network extension</translation>
+    </message>
+    <message>
+        <source>服务状态</source>
+        <translation>Service status</translation>
     </message>
     <message>
         <source>版本 %1</source>
@@ -5101,32 +4816,24 @@ Your subscriptions, settings, and credentials are kept; connecting again will re
 <context>
     <name>ShellViewModel</name>
     <message>
-        <source>概览</source>
-        <translation>Overview</translation>
-    </message>
-    <message>
-        <source>代理</source>
-        <translation>Proxies</translation>
-    </message>
-    <message>
         <source>订阅</source>
         <translation>Subscriptions</translation>
     </message>
     <message>
-        <source>分流</source>
-        <translation>Routing</translation>
+        <source>首页</source>
+        <translation>Home</translation>
     </message>
     <message>
-        <source>连接</source>
-        <translation>Connections</translation>
+        <source>规则</source>
+        <translation>Rules</translation>
     </message>
     <message>
-        <source>日志</source>
-        <translation>Logs</translation>
+        <source>活动</source>
+        <translation>Activity</translation>
     </message>
     <message>
-        <source>账户</source>
-        <translation>Account</translation>
+        <source>账号</source>
+        <translation>Accounts</translation>
     </message>
     <message>
         <source>设置</source>
@@ -5156,10 +4863,6 @@ Protocol v{protocol}</translation>
         <source>页面</source>
         <translation>Pages</translation>
     </message>
-    <message>
-        <source>服务状态</source>
-        <translation>Service status</translation>
-    </message>
 </context>
 <context>
     <name>SortHeader</name>
@@ -5170,6 +4873,104 @@ Protocol v{protocol}</translation>
     <message>
         <source>%1，从小到大</source>
         <translation>%1, smallest first</translation>
+    </message>
+</context>
+<context>
+    <name>SubscriptionDialogs</name>
+    <message>
+        <source>删除</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>退出登录</source>
+        <translation>Sign out</translation>
+    </message>
+</context>
+<context>
+    <name>SubscriptionList</name>
+    <message>
+        <source> · </source>
+        <translation> · </translation>
+    </message>
+    <message>
+        <source>用量 %1</source>
+        <translation>Usage %1</translation>
+    </message>
+    <message>
+        <source>到期 %1</source>
+        <translation>Expires %1</translation>
+    </message>
+    <message>
+        <source>更新 %1</source>
+        <translation>Updated %1</translation>
+    </message>
+    <message>
+        <source>，</source>
+        <translation>, </translation>
+    </message>
+    <message>
+        <source>使用中</source>
+        <translation>In use</translation>
+    </message>
+    <message>
+        <source>更新失败</source>
+        <translation>Update failed</translation>
+    </message>
+    <message>
+        <source>%1 到期</source>
+        <translation>Expires %1</translation>
+    </message>
+    <message>
+        <source>%1更新</source>
+        <translation>Updated %1</translation>
+    </message>
+    <message>
+        <source> · %1</source>
+        <translation> · %1</translation>
+    </message>
+    <message>
+        <source>%1 的更多操作</source>
+        <translation>More actions for %1</translation>
+    </message>
+    <message>
+        <source>编辑信息…</source>
+        <translation>Edit details…</translation>
+    </message>
+    <message>
+        <source>复制订阅链接</source>
+        <translation>Copy subscription URL</translation>
+    </message>
+    <message>
+        <source>编辑覆写…</source>
+        <translation>Edit override…</translation>
+    </message>
+    <message>
+        <source>使用它的规则</source>
+        <translation>Use its rules</translation>
+    </message>
+    <message>
+        <source>不加入节点池</source>
+        <translation>Leave out of node pool</translation>
+    </message>
+    <message>
+        <source>加入节点池</source>
+        <translation>Add to node pool</translation>
+    </message>
+    <message>
+        <source>在网页上续费</source>
+        <translation>Renew on the web</translation>
+    </message>
+    <message>
+        <source>重新登录…</source>
+        <translation>Sign in again…</translation>
+    </message>
+    <message>
+        <source>删除</source>
+        <translation>Delete</translation>
+    </message>
+    <message>
+        <source>退出「%1」</source>
+        <translation>Sign out of “%1”</translation>
     </message>
 </context>
 <context>
@@ -5221,12 +5022,12 @@ Protocol v{protocol}</translation>
 <context>
     <name>TrayIcon</name>
     <message>
-        <source>出站模式</source>
-        <translation>Outbound mode</translation>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
     </message>
     <message>
-        <source>打开主窗口</source>
-        <translation>Open main window</translation>
+        <source>显示主窗口</source>
+        <translation>Show main window</translation>
     </message>
     <message>
         <source>退出 OpenWeir</source>

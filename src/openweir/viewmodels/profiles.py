@@ -1,6 +1,7 @@
 """Profiles ViewModel: the subscription list (docs/routing.md §4.2), imports, updates, the node
-pool, and the profile in use that the overview shows. Subscriptions of provider accounts are
-rows like the others, with what the account says of them (docs/accounts.md §7.2, §7.5)."""
+pool, and the profile in use. Subscriptions of provider accounts are rows like the others, with
+what the account says of them; the subscriptions page lists the others (``external``), and the
+账号 page each account's under it (``providerRows``; docs/accounts.md §7.2, §7.4)."""
 
 from __future__ import annotations
 
@@ -260,11 +261,10 @@ class ProfilesViewModel(QObject):
     importPrefilled = Signal()  # an install link filled in the import form; the view opens it
     editOpened = Signal()
     editSaved = Signal()
-    # 登录服务商…, 重新登录…: the sign-in dialog opens on this address, "" for none yet
-    # (docs/accounts.md §7.3).
+    # 重新登录…: the 账号 page's sign-in steps open on this address (docs/accounts.md §7.3).
     providerSignInRequested = Signal(str)
     signOutRequested = Signal()  # 退出「示例服务商」 awaits confirmation; the view asks
-    # The overview's 续费: the account page, on this provider (docs/accounts.md §7.5).
+    # 续费 of the subscription in use: the 账号 page, where this provider's account is.
     accountRequested = Signal(str)
 
     def __init__(
@@ -313,6 +313,8 @@ class ProfilesViewModel(QObject):
         self._first_check.timeout.connect(self.checkUpdates)
         # Rows update in place, so the table keeps its delegates and the keyboard focus.
         self._model = KeyedListModel(ROLES, self)
+        self._external = KeyedListModel(ROLES, self)
+        self._provider_rows: dict[str, KeyedListModel] = {}  # by provider id, as asked for
         self.changed.connect(self._sync_rows)
         self._sync_rows()
 
@@ -463,7 +465,8 @@ class ProfilesViewModel(QObject):
     def summary(self) -> str:
         if self._error:
             return self._error
-        count = self.tr("%n 份订阅", "", len(self._list.profiles))
+        external = [p for p in self._list.profiles if not p.is_provider]
+        count = self.tr("%n 份订阅", "", len(external))
         nodes = self._pool_nodes()
         if self._routing.mode != MODE_PLAN or nodes is None:
             return count
@@ -493,9 +496,30 @@ class ProfilesViewModel(QObject):
         """The profiles as ProfileRow items."""
         return self._model
 
+    @Property(QObject, constant=True)
+    def external(self) -> KeyedListModel:
+        """The subscriptions that come from no provider account, as ProfileRow items: what the
+        subscriptions page lists (DESIGN.md "订阅页"); a provider's are on the 账号 page."""
+        return self._external
+
+    @Slot(str, result=QObject)
+    def providerRows(self, provider_id: str) -> KeyedListModel:
+        """A provider account's subscriptions as ProfileRow items: what the 账号 page lists in
+        its section."""
+        model = self._provider_rows.get(provider_id)
+        if model is None:
+            model = KeyedListModel(ROLES, self)
+            self._provider_rows[provider_id] = model
+            self._sync_rows()
+        return model
+
     def _sync_rows(self) -> None:
         now = self._clock()
-        self._model.sync([self._row(profile, now) for profile in self._list.profiles])
+        rows = [(profile, self._row(profile, now)) for profile in self._list.profiles]
+        self._model.sync([row for _, row in rows])
+        self._external.sync([row for profile, row in rows if not profile.is_provider])
+        for provider_id, model in self._provider_rows.items():
+            model.sync([row for profile, row in rows if profile.provider_id == provider_id])
 
     def _row(self, profile: Profile, now: float) -> ProfileRow:
         summary = self._accounts.get(profile.provider_id or "") if profile.is_provider else None
@@ -799,13 +823,8 @@ class ProfilesViewModel(QObject):
         return None if summary is None else (profile, summary)
 
     @Slot(str)
-    def requestProviderSignIn(self, address: str) -> None:
-        """登录服务商…: open the sign-in dialog, on ``address`` when there is one."""
-        self.providerSignInRequested.emit(address)
-
-    @Slot(str)
     def signInAgain(self, profile_id: str) -> None:
-        """重新登录…: the sign-in dialog, on the subscription's provider."""
+        """重新登录…: the sign-in steps, on the subscription's provider."""
         found = self._account(profile_id)
         if found is not None:
             self.providerSignInRequested.emit(found[1].provider.origin)
@@ -901,10 +920,6 @@ class ProfilesViewModel(QObject):
         self._runner.submit(self._library.profiles.update_due(), checked, failed)
 
     # -- overrides ---------------------------------------------------------------------------
-    @Property(bool, notify=changed)
-    def hasGlobalOverride(self) -> bool:
-        return self._list.has_global_override
-
     @Property(str, notify=changed)
     def globalOverrideDetail(self) -> str:
         if self._list.has_global_override:
@@ -1102,10 +1117,6 @@ class ProfilesViewModel(QObject):
     def _active(self) -> Profile | None:
         return self._list.active_profile()
 
-    @Property(bool, notify=changed)
-    def hasActive(self) -> bool:
-        return self._active() is not None
-
     @Property(str, notify=changed)
     def activeName(self) -> str:
         active = self._active()
@@ -1127,46 +1138,16 @@ class ProfilesViewModel(QObject):
         return billing.usage if billing is not None else profile.usage
 
     @Property(str, notify=changed)
-    def activeDetail(self) -> str:
-        """Where the profile in use comes from and when it was updated; a failed update is
-        ``activeWarning``, shown in the warning colour after it (DESIGN.md "分组与行")."""
-        active = self._active()
-        if active is None:
-            return ""
-        origin = self._from(active)
-        if active.id in self._updating:
-            return self.tr("{origin} · 正在更新").format(origin=origin)
-        if active.id in self._list.update_failed or not has_config(active):
-            return origin
-        ago = fmt.ago(active.updated_at, self._clock())
-        return self.tr("{origin} · {ago}更新").format(origin=origin, ago=ago)
-
-    @Property(str, notify=changed)
-    def activeWarning(self) -> str:
-        active = self._active()
-        if active is None or active.id in self._updating:
-            return ""
-        return self.tr("更新失败") if active.id in self._list.update_failed else ""
-
-    @Property(bool, notify=changed)
-    def activeUpdating(self) -> bool:
-        active = self._active()
-        return active is not None and active.id in self._updating
-
-    @Property(str, notify=changed)
     def activeUsage(self) -> str:
         active = self._active()
         return _usage(self._usage_of(active))[0] if active else ""
 
-    @Property(str, notify=changed)
-    def activeExpiry(self) -> str:
+    @Property(float, notify=changed)
+    def activeUsedFraction(self) -> float:
+        """How much of its quota the profile in use has used, 0 to 1; -1 without a quota."""
         active = self._active()
-        if active is None:
-            return ""
-        text, expired = _expiry(self._usage_of(active), self._clock())
-        if text == "—":
-            return ""
-        return text if expired else self.tr("{date} 到期").format(date=text)
+        fraction = _usage(self._usage_of(active))[1] if active else None
+        return -1.0 if fraction is None else fraction
 
     # -- the provider subscription in use, as the overview shows it ----------------------------
     def _active_account(self) -> tuple[Profile, AccountSummary] | None:

@@ -9,6 +9,10 @@ Item {
     id: page
 
     required property ConnectionsViewModel connections
+    // The 活动 page's tabs, at the header's end.
+    property Component switcher
+    // The live rates the chart above the table shows; none, no chart.
+    property OverviewViewModel overview
 
     // Fixed columns hold their widest common values in English; host, rule and chain share
     // the rest. Below tableMinWidth the table scrolls sideways inside its container.
@@ -25,7 +29,7 @@ Item {
     readonly property real chainWidth: flexWidth * 1.4 / 5
     // The search and the network filter share the header row while it has room for them
     // beside the title and status; otherwise they get a row of their own under it.
-    readonly property bool filtersInHeader: header.keepsTitleRoom(filters.implicitWidth + Theme.space2 + closeAllButton.implicitWidth)
+    readonly property bool filtersInHeader: header.keepsTitleRoom(filters.implicitWidth + 2 * Theme.space2 + closeAllButton.implicitWidth + tabSlot.implicitWidth)
 
     // Whether a rectangle in the table's content coordinates shows in its viewport. Qt's
     // software scene graph draws a Shape that lies wholly outside its clip anyway, so the
@@ -68,9 +72,9 @@ Item {
             id: header
 
             Layout.fillWidth: true
-            title: qsTr("连接")
+            title: qsTr("活动")
             detail: page.connections.summary
-            detailColor: page.connections.hasError ? Theme.danger : Theme.textMuted
+            detailColor: page.connections.hasError ? Theme.dangerText : Theme.textMuted
 
             Item {
                 id: headerSlot
@@ -86,6 +90,12 @@ Item {
                 text: qsTr("全部关闭")
                 enabled: page.connections.running && page.connections.total > 0
                 onClicked: closeAllDialog.show(closeAllButton)
+            }
+
+            Loader {
+                id: tabSlot
+
+                sourceComponent: page.switcher
             }
         }
 
@@ -115,6 +125,56 @@ Item {
                 current: page.connections.network
                 accessibleName: qsTr("网络类型")
                 onPicked: value => page.connections.setNetwork(value)
+            }
+        }
+
+        // 实时速率: the last forty seconds' download and upload over the table.
+        Group {
+            Layout.fillWidth: true
+            visible: page.overview !== null && page.overview.connected
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: 14
+                spacing: Theme.space2
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 14
+
+                    UiText {
+                        text: qsTr("实时速率")
+                        role: Theme.type.labelSmStrong
+                    }
+
+                    UiText {
+                        text: "↓ " + (page.overview?.downRate ?? "")
+                        role: Theme.type.bodySm
+                        color: Theme.textSecondary
+                        tabular: true
+                    }
+
+                    UiText {
+                        Layout.fillWidth: true
+                        text: "↑ " + (page.overview?.upRate ?? "")
+                        role: Theme.type.bodySm
+                        color: Theme.textSecondary
+                        tabular: true
+                    }
+
+                    UiText {
+                        text: qsTr("最近 40 秒")
+                        role: Theme.type.caption
+                        color: Theme.textSecondary
+                    }
+                }
+
+                TrafficChart {
+                    Layout.fillWidth: true
+                    implicitHeight: 72
+                    down: page.overview?.downPoints ?? []
+                    up: page.overview?.upPoints ?? []
+                }
             }
         }
 
@@ -391,7 +451,8 @@ Item {
                     width: page.durationWidth
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.duration
-                    role: Theme.type.dataSm
+                    role: Theme.type.bodySm
+                    tabular: true
                     color: Theme.textSecondary
                     horizontalAlignment: Text.AlignRight
                 }
@@ -452,15 +513,16 @@ Item {
 
         UiText {
             text: line.glyph
-            role: Theme.type.dataSm
+            role: Theme.type.bodySm
             color: line.glyphColor
             Accessible.ignored: true
         }
 
         UiText {
             text: line.value
-            role: Theme.type.dataSm
+            role: Theme.type.bodySm
             color: Theme.textSecondary
+            tabular: true
         }
     }
 

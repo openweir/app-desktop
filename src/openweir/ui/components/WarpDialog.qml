@@ -183,7 +183,7 @@ AppDialog {
                             Layout.fillWidth: true
                             text: dialog.warp.error !== "" ? dialog.warp.error : dialog.warp.accountDetail
                             role: Theme.type.caption
-                            color: dialog.warp.error !== "" ? Theme.danger : Theme.textMuted
+                            color: dialog.warp.error !== "" ? Theme.dangerText : Theme.textMuted
                             wrapMode: Text.Wrap
                         }
                     }
@@ -212,7 +212,7 @@ AppDialog {
             visible: text !== ""
             text: dialog.warp.changeError
             role: Theme.type.caption
-            color: Theme.danger
+            color: Theme.dangerText
             wrapMode: Text.Wrap
         }
     }

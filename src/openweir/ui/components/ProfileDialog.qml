@@ -93,7 +93,7 @@ AppDialog {
             text: dialog.profiles.editError
             visible: text !== ""
             role: Theme.type.caption
-            color: Theme.danger
+            color: Theme.dangerText
             wrapMode: Text.Wrap
         }
     }

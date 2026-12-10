@@ -21,9 +21,9 @@ Button {
     property AppMenu menu: list
     signal picked(string value)
 
-    implicitHeight: Theme.controlSm
-    leftPadding: Theme.space2 + 2
-    rightPadding: Theme.space2
+    implicitHeight: Theme.controlMd
+    leftPadding: Theme.space3
+    rightPadding: 10
     topPadding: 0
     bottomPadding: 0
     opacity: enabled ? 1 : Theme.disabledOpacity
@@ -33,30 +33,30 @@ Button {
     onClicked: menu.openDropdown(control)
 
     contentItem: RowLayout {
-        spacing: Theme.space2
+        spacing: 6
 
         UiText {
             Layout.fillWidth: true
             text: control.displayText
-            role: Theme.type.bodySm
+            role: Theme.type.labelMd
             elide: Text.ElideRight
         }
 
         Icon {
-            name: "chevronDown"
-            size: 14
+            name: "chevronUpDown"
+            size: 11
+            stroke: 2.2
+            color: Theme.textSecondary
         }
     }
 
     background: Rectangle {
         implicitWidth: 120
-        radius: Theme.radiusSm
-        color: control.down ? Theme.surfaceSelected : control.hovered ? Theme.surfaceSubtle : Theme.surface
-        border.width: 1
-        border.color: Theme.borderControl
+        radius: height / 2
+        color: Shade.press(Theme.controlTrack, control.down ? 2 : control.hovered ? 1 : 0)
 
         FocusRing {
-            targetRadius: Theme.radiusSm
+            targetRadius: height / 2
             visible: control.visualFocus
         }
     }

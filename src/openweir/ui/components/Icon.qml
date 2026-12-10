@@ -8,6 +8,8 @@ Item {
     property string name
     property color color: Theme.textMuted
     property real size: 18
+    // The line's width on the 24-unit grid (DESIGN.md "Shapes").
+    property real stroke: 1.8
 
     implicitWidth: size
     implicitHeight: size
@@ -26,7 +28,7 @@ Item {
 
             ShapePath {
                 strokeColor: icon.color
-                strokeWidth: 2
+                strokeWidth: icon.stroke
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin

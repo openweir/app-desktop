@@ -1,10 +1,9 @@
-"""Proxy group helpers shared by the overview and proxies screens."""
+"""Proxy group helpers shared by the overview and the server panel."""
 
 from __future__ import annotations
 
 from openweir.host.base import Proxy, ProxyGroup
 
-SORTS = ("config", "name", "delay")
 _MAX_NESTING = 8
 
 
@@ -24,13 +23,3 @@ def resolve(groups: list[ProxyGroup], name: str) -> Proxy | None:
         if name not in by_name:
             return next((p for p in group.proxies if p.name == name), None)
     return None
-
-
-def sort_proxies(proxies: tuple[Proxy, ...], sort: str, test: str = "http") -> list[Proxy]:
-    """``proxies`` in the ``sort`` order; by delay, the delays ``test`` measured."""
-    if sort == "name":
-        return sorted(proxies, key=lambda p: p.name)
-    if sort == "delay":
-        # Failed and untested proxies go last.
-        return sorted(proxies, key=lambda p: (not p.delay(test), p.delay(test) or 0))
-    return list(proxies)

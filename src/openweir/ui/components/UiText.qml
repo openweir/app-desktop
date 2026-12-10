@@ -12,12 +12,17 @@ Text {
     id: label
 
     property var role: Theme.type.bodyMd
+    // Figures of one width, for numbers that change (DESIGN.md "Typography").
+    property bool tabular: false
 
     color: Theme.text
     textFormat: Text.PlainText
     font.family: Fonts.resolve(role.fontFamily)
     font.pixelSize: role.fontSize
     font.weight: role.fontWeight
+    font.features: tabular ? {
+        "tnum": 1
+    } : {}
     lineHeightMode: wrapMode === Text.NoWrap ? Text.ProportionalHeight : Text.FixedHeight
     lineHeight: wrapMode === Text.NoWrap ? 1.0 : Math.round(role.fontSize * role.lineHeight)
 

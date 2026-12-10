@@ -1,15 +1,17 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// icon-button: an icon-only action without a border, on its row's background.
+// icon-button: an icon-only action in a filled circle (DESIGN.md "按钮"), 28px or, `small`,
+// 22px in a row.
 AbstractButton {
     id: control
 
     property string iconName
     required property string accessibleName
+    property bool small: false
 
-    implicitWidth: 28
-    implicitHeight: 28
+    implicitWidth: small ? Theme.controlSm : Theme.controlMd
+    implicitHeight: implicitWidth
     padding: 0
     opacity: enabled ? 1 : Theme.disabledOpacity
     Accessible.role: Accessible.Button
@@ -19,17 +21,17 @@ AbstractButton {
         Icon {
             anchors.centerIn: parent
             name: control.iconName
-            size: 16
-            color: control.hovered || control.down ? Theme.text : Theme.textMuted
+            size: control.small ? 13 : 15
+            color: Theme.text
         }
     }
 
     background: Rectangle {
-        radius: Theme.radiusSm
-        color: control.down ? Theme.surfaceSelected : "transparent"
+        radius: height / 2
+        color: Shade.press(Theme.controlTrack, control.down ? 2 : control.hovered ? 1 : 0)
 
         FocusRing {
-            targetRadius: Theme.radiusSm
+            targetRadius: height / 2
             visible: control.visualFocus
         }
     }

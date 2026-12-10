@@ -49,13 +49,20 @@ from openweir.desktop.titlebar import (
 from openweir.viewmodels import titlebar as titlebar_view_model
 from openweir.viewmodels.titlebar import TitleBar
 from tests.support.simulated import SimulatedHost
-from tests.support.window import Loaded, accessible, find_all, kind
+from tests.support.window import Loaded, accessible, find, find_all, kind
 
 # DESIGN.md's spacing tokens.
-TITLEBAR_HEIGHT = 48
-TITLEBAR_PAGE_TOP = 6
+WINDOW_SIZE = (1200, 780)
+TITLEBAR_HEIGHT = 52  # the band, which holds the page header
+WINDOWS_TITLEBAR_HEIGHT = 48  # Windows' title row above the rail and the pages
 CAPTION_BUTTON_WIDTH = 46
-SIDEBAR_TOP = {MAC: 36, WINDOWS: 16, LINUX: 16}
+CAPTION_BUTTON_HEIGHT = 32
+PAGE_X = 20
+HEADER_RIGHT = 16  # the header's inset from the page's right edge
+RAIL_MARGIN = 8
+# Where the rail starts, and its first page, from the window's top.
+RAIL_TOP = {MAC: RAIL_MARGIN, WINDOWS: WINDOWS_TITLEBAR_HEIGHT, LINUX: RAIL_MARGIN}
+FIRST_TAB_TOP = {MAC: 40, WINDOWS: WINDOWS_TITLEBAR_HEIGHT + 14, LINUX: RAIL_MARGIN + 14}
 HWND = 0x1234
 HTLEFT = 10
 ALT = 1 << 29
@@ -224,7 +231,7 @@ def point(x: int, y: int) -> int:
 def frame(qapp: object) -> tuple[WindowsFrame, TitleBar, FakeWin32]:
     """A 1280px window at 150 %, its maximize button where Main.qml puts it."""
     bar, win32 = TitleBar(WINDOWS), FakeWin32()
-    bar.setProperty("maximizeArea", QRectF(1280 - 2 * 46, 0, 46, 48))
+    bar.setProperty("maximizeArea", QRectF(1280 - 2 * 46, 0, 46, CAPTION_BUTTON_HEIGHT))
     return WindowsFrame(FakeWindow(1.5), bar, win32), bar, win32
 
 
@@ -241,7 +248,7 @@ def test_the_hit_test_makes_the_maximize_button_the_systems(
     on_button = 8 + int((1280 - 2 * 46 + 10) * 1.5)
     assert windows.handle(WM_NCHITTEST, 0, point(on_button, 30)) == HTMAXBUTTON
     assert windows.handle(WM_NCHITTEST, 0, point(left_of_button, 30)) == HTCLIENT
-    assert windows.handle(WM_NCHITTEST, 0, point(on_button, 48 * 2)) == HTCLIENT
+    assert windows.handle(WM_NCHITTEST, 0, point(on_button, CAPTION_BUTTON_HEIGHT * 2)) == HTCLIENT
 
     # The top resize border lies in the client area, except while the window is maximized.
     assert windows.handle(WM_NCHITTEST, 0, point(on_button, 3)) == HTTOP
@@ -350,54 +357,74 @@ def scene_rect(item: QQuickItem) -> QRectF:
 
 def title_of(loaded: Loaded) -> QQuickItem:
     header = loaded.item(lambda i: kind(i) == "PageHeader")
-    return loaded.item(
-        lambda i: kind(i) == "UiText" and i.property("text") == header.property("title")
+    title = find(
+        header, lambda i: kind(i) == "UiText" and i.property("text") == header.property("title")
     )
+    assert title is not None
+    return title
 
 
 def test_the_window_is_the_designs_size(style: str, loaded: Loaded) -> None:
     window = loaded.window
-    assert (window.width(), window.height()) == (1280, 800)
+    assert (window.width(), window.height()) == WINDOW_SIZE
     assert window.flags() == window_flags(style)
 
 
 def test_the_band_lays_out_as_designed(qtbot: QtBot, style: str, loaded: Loaded) -> None:
     window = loaded.window
     qtbot.waitUntil(lambda: loaded.view_models.overview.property("connected"))
-    # The page title is centred on the band's middle line.
+    # Windows' title row is above the rail and the pages; elsewhere the band is the window's
+    # top, or on Linux the top of what the system's frame holds.
+    band = WINDOWS_TITLEBAR_HEIGHT if style == WINDOWS else 0
+    loaded.view_models.shell.setPage("settings")
+    qtbot.wait(50)
+    # The page title is centred on the band's middle line, and the header runs to the page's
+    # margin: the caption buttons are above it.
     title = scene_rect(title_of(loaded))
-    assert title.center().y() == pytest.approx(TITLEBAR_HEIGHT / 2, abs=1)
-    header = scene_rect(loaded.item(lambda i: kind(i) == "PageHeader"))
-    assert header.top() == TITLEBAR_PAGE_TOP
+    assert title.center().y() == pytest.approx(band + TITLEBAR_HEIGHT / 2, abs=1)
+    page_header = loaded.item(lambda i: kind(i) == "PageHeader")
+    header = scene_rect(page_header)
+    assert header.top() == band
+    assert header.right() == window.width() - PAGE_X
+    assert page_header.property("rowWidth") == header.width() + PAGE_X - HEADER_RIGHT
 
-    sidebar = loaded.item(lambda i: kind(i) == "Sidebar")
-    mark = loaded.item(lambda i: kind(i) == "Icon" and i.property("name") == "mark")
-    brand = mark.parentItem()  # the mark, the app's name and what is in use
-    assert scene_rect(brand).top() == SIDEBAR_TOP[style]
-    assert scene_rect(sidebar).top() == 0
-    if style != MAC:
-        # The app's name is level with the page title, clear of the window's top edge.
-        name = brand.childItems()[1].childItems()[0]
-        assert scene_rect(name).center().y() == pytest.approx(TITLEBAR_HEIGHT / 2, abs=1)
+    # The rail floats rail-margin from the window's edges, below Windows' title row, and its
+    # first page clears macOS's traffic lights.
+    rail = scene_rect(loaded.item(lambda i: kind(i) == "Sidebar"))
+    assert (rail.left(), rail.top()) == (RAIL_MARGIN, RAIL_TOP[style])
+    assert rail.bottom() == window.height() - RAIL_MARGIN
+    tabs = find_all(loaded.window.contentItem(), lambda i: kind(i) == "NavItem")
+    assert min(scene_rect(t).top() for t in tabs) == FIRST_TAB_TOP[style]
 
     buttons = caption_buttons(loaded)
+    row = find_all(loaded.window.contentItem(), lambda i: kind(i) == "WindowsTitleRow")
     if style != WINDOWS:
-        # The system's buttons: the header runs to the page's margin.
+        # The system's buttons, and no title row.
         assert buttons == []
-        assert header.right() == window.width() - 32
-        assert loaded.item(lambda i: kind(i) == "PageHeader").property("rowWidth") == (
-            header.width()
-        )
+        assert row == []
         return
-    # Windows: three buttons in the top right corner; the header keeps 138 + 8 px clear.
+    # Windows: the mark 16px in and the app's name 12px after it, on the row's middle line.
+    (title_row,) = row
+    assert scene_rect(title_row) == QRectF(0, 0, window.width(), WINDOWS_TITLEBAR_HEIGHT)
+    mark_item = find(title_row, lambda i: kind(i) == "Icon")
+    name_item = find(title_row, lambda i: kind(i) == "UiText")
+    assert mark_item is not None
+    assert name_item is not None
+    mark, name = scene_rect(mark_item), scene_rect(name_item)
+    assert (mark.left(), mark.width()) == (16, 16)
+    assert name.left() == mark.right() + 12
+    for item in (mark, name):
+        assert item.center().y() == pytest.approx(WINDOWS_TITLEBAR_HEIGHT / 2, abs=1)
+    # Three buttons against the window's top right corner.
     assert [scene_rect(b) for b in buttons] == [
-        QRectF(window.width() - (3 - i) * CAPTION_BUTTON_WIDTH, 0, 46, 48) for i in range(3)
+        QRectF(
+            window.width() - (3 - i) * CAPTION_BUTTON_WIDTH,
+            0,
+            CAPTION_BUTTON_WIDTH,
+            CAPTION_BUTTON_HEIGHT,
+        )
+        for i in range(3)
     ]
-    rule = header.bottom() - 1
-    assert loaded.item(lambda i: kind(i) == "PageHeader").property("rowWidth") == (
-        header.width() - (3 * 46 + 8 - 32)
-    )
-    assert rule > TITLEBAR_HEIGHT
     bar = loaded.view_models.desktop.title_bar
     assert bar.maximize_area == scene_rect(buttons[1])
 
@@ -432,7 +459,7 @@ def test_caption_buttons_are_named_and_reached_last(
     assert [accessible(b).name for b in buttons] == names
     assert {accessible(b).role for b in buttons} == {QAccessible.Role.Button}
 
-    # Tab reaches them after the page and goes on to the sidebar; each shows its ring.
+    # Tab reaches them after the page and goes on to the rail; each shows its ring.
     buttons[0].forceActiveFocus(Qt.FocusReason.TabFocusReason)
     for button in buttons[1:]:
         loaded.key(qtbot, Qt.Key.Key_Tab, wait=10)
@@ -456,17 +483,34 @@ def test_caption_buttons_are_named_and_reached_last(
 def test_a_double_click_on_an_empty_part_of_the_band_zooms(
     qtbot: QtBot, style: str, loaded: Loaded
 ) -> None:
-    window = loaded.window
+    window, shell = loaded.window, loaded.view_models.shell
     window.show()
-    title = scene_rect(title_of(loaded))
     interval = QGuiApplication.styleHints().mouseDoubleClickInterval()
-    # The sidebar's top, the header beside the title, and above the header.
-    for spot in (QPoint(100, 20), QPoint(int(title.right()) + 300, 24), QPoint(260, 3)):
+
+    def zooms(spot: QPoint) -> None:
         QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
         qtbot.waitUntil(lambda: window.visibility() == QWindow.Visibility.Maximized)
         window.showNormal()
         qtbot.waitUntil(lambda: window.visibility() != QWindow.Visibility.Maximized)
         qtbot.wait(interval + 50)  # so that the next two clicks are not a third and fourth
+
+    # The rail's top, above its first page.
+    rail = scene_rect(loaded.item(lambda i: kind(i) == "Sidebar"))
+    zooms(QPoint(int(rail.center().x()), int(rail.top()) + 4))
+    # The home: the server panel's top and the map's top, above the state.
+    panel = scene_rect(loaded.item(lambda i: kind(i) == "ServerPanel"))
+    zooms(QPoint(int(panel.center().x()), int(panel.top()) + 4))
+    world = scene_rect(loaded.item(lambda i: kind(i) == "WorldMap"))
+    zooms(QPoint(int(world.left()) + 200, int(world.top()) + 10))
+    # A page header beside the title, and its top edge.
+    shell.setPage("settings")
+    qtbot.wait(50)
+    title = scene_rect(title_of(loaded))
+    zooms(QPoint(int(title.right()) + 300, int(title.center().y())))
+    zooms(QPoint(int(title.left()), int(title.top()) - 10))
+    if style == WINDOWS:
+        # Windows' title row, beside the app's name.
+        zooms(QPoint(260, WINDOWS_TITLEBAR_HEIGHT // 2))
 
     # A double-click on a control in the band is the control's.
     if style == WINDOWS:

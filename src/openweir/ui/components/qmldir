@@ -7,6 +7,9 @@ singleton Focus 1.0 Focus.qml
 singleton ScreenReader 1.0 ScreenReader.qml
 singleton TitleBand 1.0 TitleBand.qml
 singleton Graphics 1.0 Graphics.qml
+singleton Shade 1.0 Shade.qml
 ProfileDialog 1.0 ProfileDialog.qml
 NodeLinksDialog 1.0 NodeLinksDialog.qml
-ProviderSignInDialog 1.0 ProviderSignInDialog.qml
+ProviderSignInSteps 1.0 ProviderSignInSteps.qml
+SubscriptionList 1.0 SubscriptionList.qml
+SubscriptionDialogs 1.0 SubscriptionDialogs.qml

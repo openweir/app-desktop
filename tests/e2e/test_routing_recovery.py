@@ -38,6 +38,7 @@ def test_rules_recover_unless_the_user_confirms_the_plan(app: App, keep_plan: bo
         app.connect()
         assert app.curl(app.network.proxied.url("/")) == "proxied"
         p = app.rows(vm.profiles)[0]
+        vm.shell.setPage("profiles")  # its confirmation opens on the page on show
         vm.profiles.requestRemove(p.id)
         app.until(lambda: bool(app.prop(vm.profiles, "removalTitle")))
         app.until(

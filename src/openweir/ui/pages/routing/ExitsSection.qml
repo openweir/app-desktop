@@ -97,7 +97,7 @@ ColumnLayout {
             UiText {
                 text: section.warp.status
                 role: Theme.type.bodySm
-                color: section.warp.statusTone === "warning" ? Theme.warning : section.warp.statusTone === "muted" ? Theme.textMuted : Theme.text
+                color: section.warp.statusTone === "warning" ? Theme.warningText : section.warp.statusTone === "muted" ? Theme.textMuted : Theme.text
             }
 
             IconButton {
@@ -164,7 +164,7 @@ ColumnLayout {
             UiText {
                 text: section.vpngate.status
                 role: Theme.type.bodySm
-                color: section.vpngate.statusTone === "warning" ? Theme.warning : section.vpngate.statusTone === "muted" ? Theme.textMuted : Theme.text
+                color: section.vpngate.statusTone === "warning" ? Theme.warningText : section.vpngate.statusTone === "muted" ? Theme.textMuted : Theme.text
             }
 
             IconButton {

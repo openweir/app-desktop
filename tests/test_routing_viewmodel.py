@@ -59,7 +59,6 @@ def test_the_profiles_own_rules_are_shown_read_only(qtbot: QtBot, view_models: V
     qtbot.waitUntil(lambda: prop(view_models.overview, "connected"))
     assert prop(routing, "mode") == "profile"
     assert prop(routing, "summary") == "使用「示例订阅 A」自带的规则"
-    assert prop(routing, "usingLabel") == "「示例订阅 A」自带的规则"
     assert prop(routing, "sidebarLabel") == "「示例订阅 A」的规则"
     routing.refresh()
     qtbot.waitUntil(lambda: prop(profile_routes, "running"))
@@ -85,7 +84,6 @@ def test_my_plan_starts_from_the_template(qtbot: QtBot, planned: ViewModels) -> 
     assert host.config is not None
     assert host.config.composition is not None
     assert prop(routing, "summary") == "使用「日常」 · 节点池 27 个节点"
-    assert prop(routing, "usingLabel") == "「日常」方案"
     assert [(r.name, r.target, r.warning) for r in rows(plan_rules, "rows")] == [
         ("广告", "拒绝", ""),
         ("私有网络", "直连", ""),
@@ -122,9 +120,8 @@ def test_my_plan_starts_from_the_template(qtbot: QtBot, planned: ViewModels) -> 
         ("自动选择", "自动选择 · 27 个节点"),
     ]
     assert [g.name for g in rows(plan_groups, "regions")] == ["香港", "日本", "新加坡", "美国"]
-    # The other pages: the pool, the sources of the nodes and the names of the entries.
+    # The other pages: the pool and the names of the entries.
     assert prop(planned.profiles, "summary") == "3 份订阅 · 节点池 27 个节点"
-    assert prop(planned.proxies, "showSource")
     assert planned.connections._entries["fallback"] == "其他流量"
 
 
@@ -353,7 +350,6 @@ def test_switching_back_uses_the_profiles_rules(qtbot: QtBot, planned: ViewModel
     assert host.config is not None
     assert host.config.composition is None
     qtbot.waitUntil(lambda: rows(planned.profiles, "model")[0].note == "规则使用中")
-    assert not prop(planned.proxies, "showSource")
     assert planned.connections._entries == {}
 
 
@@ -445,29 +441,6 @@ def test_without_a_core_the_page_leaves_out_what_needs_one(
     assert prop(groups, "coreNote") == ""
     qtbot.waitUntil(lambda: rows(profiles, "model")[3].note == "")
     assert host.prepared == 1
-
-
-def test_region_groups_fold_on_the_proxies_page(qtbot: QtBot, view_models: ViewModels) -> None:
-    """With a plan, the region groups go into a section of their own, folded (§4.6)."""
-    proxies = view_models.proxies
-    proxies.refresh()
-    qtbot.waitUntil(lambda: prop(proxies, "currentGroup") != "")
-    proxies.set_pool({"香港 01": "示例订阅 A"}, frozenset({"故障转移", "视频服务"}))
-    groups = rows(proxies, "groups")
-    assert [(g.name, g.header, g.now) for g in groups][2] == ("地区", True, "2 个")
-    assert [g.name for g in groups] == ["节点选择", "自动选择", "地区", "全球直连"]
-    proxies.toggleRegions()
-    groups = rows(proxies, "groups")
-    assert [(g.name, g.region) for g in groups][2:5] == [
-        ("地区", False),
-        ("故障转移", True),
-        ("视频服务", True),
-    ]
-    # The section of the group chosen stays open.
-    proxies.selectGroup("故障转移")
-    proxies.toggleRegions()
-    assert "视频服务" in [g.name for g in rows(proxies, "groups")]
-    assert rows(proxies, "nodes")[0].source == "示例订阅 A"
 
 
 def test_an_info_pattern_the_core_refuses_stays_in_the_dialog(

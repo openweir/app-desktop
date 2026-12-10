@@ -55,7 +55,7 @@ ColumnLayout {
         visible: text !== ""
         text: tools.rules.testResult
         role: Theme.type.bodySm
-        color: tools.rules.testFailed ? Theme.danger : Theme.textSecondary
+        color: tools.rules.testFailed ? Theme.dangerText : Theme.textSecondary
         wrapMode: Text.Wrap
         Accessible.role: Accessible.StaticText
     }

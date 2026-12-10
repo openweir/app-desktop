@@ -1,5 +1,5 @@
-"""Signing in to an OpenWeir provider (docs/accounts.md §2, §3 and §7.3, D55-D58): the steps of
-ProviderSignInDialog.qml, one screen each (DESIGN.md "服务商登录对话框").
+"""Signing in to an OpenWeir provider (docs/accounts.md §2, §3 and §7.3, D55-D58): the steps
+the 账号 page shows in place (ProviderSignInSteps.qml, DESIGN.md "服务商登录"), one at a time.
 
     address      服务商地址: probe the address, which signs in to nothing
     sign_in      密码 or 邮箱验证码 (a segmented control when the provider offers both); a
@@ -11,7 +11,7 @@ ProviderSignInDialog.qml, one screen each (DESIGN.md "服务商登录对话框")
     empty        这个账户还没有订阅: 选购套餐 in the browser, or 完成
 
 The account is stored as the sign-in completes, before the picker shows (AccountsService.
-complete): from then on, however the dialog closes, the provider is synced once it has, so the
+complete): from then on, however the steps end, the provider is synced once they have, so the
 profiles get their configs. Exactly one usable subscription and no profile in use yet skips
 the picker and uses that one.
 
@@ -120,9 +120,10 @@ class _Outcome:
 @QmlUncreatable("ProviderSignInViewModel is created in Python and injected into the view.")  # pyright: ignore[reportCallIssue]
 class ProviderSignInViewModel(QObject):
     changed = Signal()
-    openRequested = Signal()  # the view shows the dialog, or fills in the address it shows
-    closeRequested = Signal()  # the flow ended; the view closes the dialog
-    # 从链接导入: once the dialog has closed, the subscriptions page opens its link form.
+    # Asked for from elsewhere: the 账号 page shows the steps, or fills in the address they show.
+    openRequested = Signal()
+    closeRequested = Signal()  # the flow ended; the page puts its steps away
+    # 从链接导入: the subscriptions page opens its link form, and the flow ends.
     linkImportRequested = Signal()
     signedIn = Signal(str)  # a provider's account was stored (its id)
     profilesChanged = Signal()  # profiles were added, renamed or synced; pages read them again
@@ -179,9 +180,9 @@ class ProviderSignInViewModel(QObject):
     @Slot(str)
     def open(self, address: str) -> None:
         """Start signing in, with ``address`` filled in when it is not empty (an
-        openweir://provider link, or 重新登录 of a provider): the dialog stops at the address
-        and signs in to nothing by itself. While it is open already, the address it shows
-        changes on that first step, and later steps ignore this."""
+        openweir://provider link, or 重新登录 of a provider): the steps stop at the address and
+        sign in to nothing by themselves. While they show already, the address changes on that
+        first step, and later steps ignore this."""
         address = address.strip()
         if self._active:
             if self._step == STEP_ADDRESS and not self._busy and address:
@@ -190,17 +191,27 @@ class ProviderSignInViewModel(QObject):
                 self.changed.emit()
                 self.openRequested.emit()
             return
+        self._begin(address)
+        self.openRequested.emit()
+
+    @Slot()
+    def start(self) -> None:
+        """The 账号 page shows the steps by itself, with no account to show: a flow at an
+        empty address, unless one runs already."""
+        if not self._active:
+            self._begin("")
+
+    def _begin(self, address: str) -> None:
         self._flow += 1
         self._stopped = threading.Event()
         self._reset()
         self._active = True
         self._address = address
         self.changed.emit()
-        self.openRequested.emit()
 
     @Slot()
     def cancel(self) -> None:
-        """取消, Esc, or the dialog closed: replies on their way are dropped."""
+        """取消 or Esc: replies on their way are dropped."""
         if self._active:
             self._finish()
 
@@ -211,15 +222,16 @@ class ProviderSignInViewModel(QObject):
             self._finish()
 
     def _finish(self) -> None:
-        """End the flow and close the dialog; sync the account it signed in to, if any, which
-        downloads the configs of its usable profiles (docs/accounts.md §5.3)."""
+        """End the flow and put the steps away; sync the account it signed in to, if any,
+        which downloads the configs of its usable profiles (docs/accounts.md §5.3)."""
         provider_id = self._provider_id
         self._flow += 1
         self._stopped.set()
         self._active = False
         self._reset()
-        self.changed.emit()
+        # Before the steps hide: the page hands their focus on.
         self.closeRequested.emit()
+        self.changed.emit()
         if provider_id:
             self._sync(provider_id)
 
@@ -243,7 +255,7 @@ class ProviderSignInViewModel(QObject):
         sending: bool = False,
         stale: Callable[[Any], None] | None = None,
     ) -> None:
-        """Run a request of this flow: the dialog is busy until it answers, and errors go
+        """Run a request of this flow: the steps are busy until it answers, and errors go
         under the field they name. ``stale`` takes a result that came after the flow ended."""
         flow = self._flow
         self._busy, self._sending = True, sending
@@ -486,7 +498,7 @@ class ProviderSignInViewModel(QObject):
             self._errors = {FIELD_NONE: failure_text(outcome.use_error)}
 
     def _late(self, outcome: _Outcome) -> None:
-        """A sign-in that completed after the dialog closed: the account is stored, so it is
+        """A sign-in that completed after the steps ended: the account is stored, so it is
         synced as if 稍后 had been pressed."""
         if outcome.signed is None:
             return
@@ -610,17 +622,17 @@ class ProviderSignInViewModel(QObject):
 
     @Slot()
     def importFromLink(self) -> None:
-        """从链接导入, for a provider that signs in on the web only: the dialog closes and the
+        """从链接导入, for a provider that signs in on the web only: the flow ends and the
         subscriptions page opens its link form, for the link copied from the user center."""
         if not self._active:
             return
         self.linkImportRequested.emit()
         self._finish()
 
-    # -- what the dialog shows ---------------------------------------------------------------
+    # -- what the steps show -----------------------------------------------------------------
     @Property(bool, notify=changed)
     def active(self) -> bool:
-        """The dialog is open on a flow."""
+        """A flow runs: the 账号 page shows its steps."""
         return self._active
 
     @Property(str, notify=changed)
@@ -660,7 +672,7 @@ class ProviderSignInViewModel(QObject):
         if self._step == STEP_REPLACE and self._removal is not None:
             return self._removal_text(self._removal)
         if self._step == STEP_EMPTY:
-            return self.tr("在服务商的网页上选购套餐后，订阅会出现在订阅页。")
+            return self.tr("在服务商的网页上选购套餐后，订阅会出现在这里。")
         return ""
 
     def _removal_text(self, removal: ProviderRemoval) -> str:

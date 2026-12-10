@@ -359,9 +359,10 @@ def test_a_status_takes_the_place_of_a_failed_update(scene: Scene) -> None:
     pro = scene.wait_row("专业版", status="已到期", updating=False)
     assert not pro.updateFailed
     assert pro.updated == "刚刚"  # the last config stays
-    # Keeping it is meant to happen: the header shows no failure.
+    # Keeping it is meant to happen: the header shows no failure. It counts the external
+    # subscriptions, which the page lists.
     assert not scene.profiles.property("hasError")
-    assert scene.profiles.property("summary") == "5 份订阅"
+    assert scene.profiles.property("summary") == "3 份订阅"
 
 
 def test_signing_in_again_is_offered_once_the_session_ends(scene: Scene) -> None:
@@ -498,10 +499,17 @@ def test_many_subscriptions_are_counted_rather_than_named(scene: Scene) -> None:
     )
 
 
-def test_the_header_asks_for_the_sign_in_dialog(scene: Scene) -> None:
-    with scene.qtbot.waitSignal(scene.profiles.providerSignInRequested) as asked:
-        scene.profiles.requestProviderSignIn("")
-    assert asked.args == [""]
+def test_the_accounts_page_lists_each_accounts_subscriptions(scene: Scene) -> None:
+    # The subscriptions page lists the others; the 账号 page each account's, under it.
+    rows = scene.profiles.providerRows("not signed in yet")
+    assert list(rows.rows) == []
+    provider_id = scene.sign_in()
+    scene.wait_row("专业版")
+    assert [r.name for r in scene.profiles.providerRows(provider_id).rows] == ["专业版", "基础版"]
+    assert scene.profiles.providerRows(provider_id) is scene.profiles.providerRows(provider_id)
+    external = [r.name for r in scene.profiles.property("external").rows]
+    assert "专业版" not in external
+    assert len(external) == len(scene.rows()) - 2
 
 
 def test_rules_of_a_subscription_without_a_config_download_it_first(scene: Scene) -> None:

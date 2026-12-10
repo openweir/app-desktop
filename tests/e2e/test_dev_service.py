@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -131,50 +132,50 @@ def test_import_check_connect_and_proxy(app: App) -> None:
 
 
 def test_pages_show_the_core(app: App) -> None:
-    """Overview, proxies, connections and logs read the core."""
+    """The home, its server panel, the connections and the logs read the core."""
     vm, network = app.view_models, app.network
     connected_on_nodes(app)
     stream = app.stream(seconds=20)
-    app.until(lambda: app.prop(vm.overview, "connectionsLink") == "全部 1 个")
+    vm.shell.setPage("activity")
+    app.until(lambda: app.prop(vm.connections, "total") == 1)
     destination = f"127.0.0.1:{network.proxied.port}"
 
-    # Overview: status, traffic and the busiest connection with its route.
+    # The home: the state, the exit and the traffic.
     overview = vm.overview
     assert app.prop(overview, "statusTitle") == "已连接"
+    assert app.prop(overview, "homeTitle") == "已保护"
     # The development service takes over nothing: only the mixed port serves (D26).
     assert app.prop(overview, "statusDetail").startswith(f"混合端口 {app.mixed_port} · 已运行 ")
-    assert (app.prop(overview, "nodeGroup"), app.prop(overview, "nodeName")) == (
-        "节点选择",
-        "node-a",
-    )
+    assert app.prop(overview, "nodeName") == "node-a"
+    assert app.prop(overview, "exitPlace") == "node-a"  # a name that gives no region
     assert app.prop(overview, "nodeDelay") == ""  # not tested yet
-    app.until(lambda: app.prop(overview, "downTotal") not in ("—", "0 B"))
     app.until(lambda: app.prop(overview, "downRate") not in ("—", "0 B/s"))
-    (recent,) = app.rows_of(overview, "recent")
-    assert (recent.host, recent.route) == (destination, "节点选择 · node-a")
-    app.until(lambda: app.rows_of(overview, "recent")[0].rate != "0 B/s")
     rates = set()
     for _ in range(6):
         app.qtbot.wait(500)
-        rates.add(app.rows_of(overview, "recent")[0].rate)
+        rates.add(app.prop(overview, "downRate"))
     assert "0 B/s" not in rates  # the stream never stops
-    app.screenshot("overview")
+    vm.shell.setPage("home")
+    app.screenshot("home")
 
-    # Proxies: the groups in configuration order, GLOBAL last; a delay test.
-    vm.shell.setPage("proxies")
+    # The server panel: the policy groups in configuration order, their members; a delay test.
+    vm.shell.setPage("home")
     proxies = vm.proxies
-    app.until(lambda: [g.name for g in app.prop(proxies, "groups").rows] == ["节点选择", "GLOBAL"])
-    nodes = app.prop(proxies, "nodes")
-    assert [(n.name, n.type, n.selected) for n in nodes.rows] == [
-        ("node-a", "Http", True),
-        ("node-b", "Http", False),
-        ("DIRECT", "Direct", False),
+    app.until(lambda: app.panel_groups() == ["节点选择"])
+
+    def members() -> list[Any]:
+        return app.panel("节点选择", ("node", "other"))
+
+    assert [(n.label, n.detail, n.selected) for n in members()] == [
+        ("node-a", "HTTP", True),
+        ("node-b", "HTTP", False),
+        ("DIRECT", "", False),
     ]
-    assert {n.delay for n in nodes.rows} == {"—"}
-    proxies.testCurrentGroup()
+    assert {n.delay for n in members()[:2]} == {"—"}
+    proxies.testPanel()
     app.until(lambda: not app.prop(proxies, "testing"))
-    assert [n.level for n in nodes.rows] == ["good", "good", "none"]
-    assert all(n.delay.endswith(" ms") for n in nodes.rows[:2])
+    assert [n.level for n in members()] == ["good", "good", "none"]
+    assert all(n.delay.endswith(" ms") for n in members()[:2])
     app.until(lambda: app.prop(overview, "nodeDelay").endswith(" ms"))
     app.screenshot("proxies")
 
@@ -182,18 +183,18 @@ def test_pages_show_the_core(app: App) -> None:
     vm.shell.setPage("settings")
     vm.settings.setDelayTest("tcp")
     app.screenshot("settings-delay-test")
-    vm.shell.setPage("proxies")
-    assert {n.delay for n in nodes.rows} == {"—"}
-    proxies.testCurrentGroup()
+    vm.shell.setPage("home")
+    assert {n.delay for n in members()[:2]} == {"—"}
+    proxies.testPanel()
     app.until(lambda: not app.prop(proxies, "testing"))
-    assert [n.level for n in nodes.rows] == ["good", "good", "none"]
-    assert all(n.delay.endswith(" ms") for n in nodes.rows[:2])
+    assert [n.level for n in members()] == ["good", "good", "none"]
+    assert all(n.delay.endswith(" ms") for n in members()[:2])
     app.until(lambda: app.prop(overview, "nodeDelay").endswith(" ms"))
     app.screenshot("proxies-tcp")
     vm.settings.setDelayTest("http")
 
     # Connections: the stream, closed alone; then two more, closed together.
-    vm.shell.setPage("connections")
+    vm.shell.setPage("activity")
     connections = vm.connections
     app.until(lambda: len(app.rows(connections)) == 1)
     (row,) = app.rows(connections)
@@ -212,7 +213,7 @@ def test_pages_show_the_core(app: App) -> None:
     assert app.prop(connections, "emptyText") != ""
 
     # Logs: mihomo's lines, the level filter and pause.
-    vm.shell.setPage("logs")
+    vm.shell.setPage("activity")
     logs = vm.logs
     app.until(lambda: app.prop(logs, "count") > 0)
     levels = {entry.level for entry in app.prop(logs, "model").entries}
@@ -238,18 +239,18 @@ def test_mode_and_node_steer_traffic(app: App) -> None:
     proxied = f"127.0.0.1:{network.proxied.port}"
     direct = f"127.0.0.1:{network.direct.port}"
 
-    vm.shell.setPage("proxies")
-    app.until(lambda: app.prop(vm.proxies, "currentGroup") == "节点选择")
-    vm.proxies.selectProxy("node-b")
+    vm.shell.setPage("home")
+    app.until(lambda: [n.label for n in app.panel("节点选择")] == ["node-a", "node-b"])
+    vm.proxies.selectNode("节点选择", "node-b")
     app.until(lambda: app.prop(vm.overview, "nodeName") == "node-b")
     assert app.curl(network.proxied.url()) == "proxied"
     assert (network.node_a.targets, network.node_b.targets) == ([], [proxied])
 
     vm.overview.setMode("global")
     app.until(lambda: app.prop(vm.overview, "mode") == "global")
-    vm.proxies.selectGroup("GLOBAL")
-    vm.proxies.selectProxy("node-a")
-    app.until(lambda: app.prop(vm.proxies, "groups").rows[-1].now == "node-a")
+    app.until(lambda: "node-a" in [n.label for n in app.panel("GLOBAL")])
+    vm.proxies.selectNode("GLOBAL", "node-a")
+    app.until(lambda: [n.label for n in app.panel("GLOBAL") if n.selected] == ["node-a"])
     assert app.curl(network.direct.url()) == "direct"
     assert network.node_a.targets == [direct]
 
@@ -376,7 +377,7 @@ def test_reconnect_and_service_restart(app: App) -> None:
     app.until(lambda: "连接" in app.prop(overview, "statusDetail"))
     shell.refreshService()
     app.until(lambda: not app.prop(shell, "serviceAvailable"))
-    vm.shell.setPage("logs")
+    vm.shell.setPage("activity")
     app.until(lambda: app.prop(vm.logs, "statusTone") == "danger")
 
     # It comes back stopped, as after a crash; the UI picks it up again.
@@ -389,9 +390,9 @@ def test_reconnect_and_service_restart(app: App) -> None:
     app.until(lambda: app.prop(vm.logs, "statusTone") == "")
     app.connect()
     assert app.curl(url) == "direct"
-    vm.shell.setPage("proxies")
-    app.until(lambda: app.prop(vm.proxies, "currentGroup") == "节点选择")
-    vm.shell.setPage("connections")
+    vm.shell.setPage("home")
+    app.until(lambda: app.panel_groups() == ["节点选择"])
+    vm.shell.setPage("activity")
     stream = app.stream(seconds=3)
     app.until(lambda: len(app.rows(vm.connections)) == 1)
     finished = stream.done.wait(max(stream.started + 3 + 10 - time.monotonic(), 0))

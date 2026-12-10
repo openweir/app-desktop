@@ -271,8 +271,7 @@ def test_nodes_in_the_pool_reach_the_tunnel_and_the_pages(
     assert sources["sample-b"] == MORE_NODES
     qtbot.waitUntil(lambda: prop(routing, "summary") == "使用「日常」 · 节点池 28 个节点")
     qtbot.waitUntil(lambda: prop(profiles, "summary") == "3 份订阅 · 节点池 28 个节点")
-    # The proxies page names the new node's subscription, and reads the groups again.
-    assert routing.pool_sources()[0]["香港 04"] == "示例订阅 B"
+    # The server panel reads the groups again.
     assert scene.groups_read >= groups_read + 2
 
 
@@ -283,9 +282,8 @@ def test_the_text_stored_already_reloads_nothing(qtbot: QtBot, scene: Scene) -> 
     reloads = scene.host.reloads
     with qtbot.assertNotEmitted(profiles.applied, wait=200):
         profiles.updateProfile("sample-a")
-        qtbot.waitUntil(lambda: not prop(profiles, "activeUpdating"))
+        qtbot.waitUntil(lambda: rows(profiles, "model")[0].updated == "刚刚")
     assert scene.host.reloads == reloads
-    assert rows(profiles, "model")[0].updated == "刚刚"
     assert scene.rules() == [("MATCH", "节点选择")]
 
 

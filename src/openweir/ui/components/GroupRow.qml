@@ -6,7 +6,7 @@ Item {
     id: row
 
     property bool divider: true
-    property int rowHeight: Theme.rowDouble
+    property int rowHeight: Theme.rowSingle
     property int verticalPadding: 0
     default property alias content: inner.data
 
@@ -17,6 +17,8 @@ Item {
         visible: row.divider
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
         anchors.top: parent.top
         height: 1
         color: Theme.divider
@@ -25,10 +27,10 @@ Item {
     RowLayout {
         id: inner
         anchors.fill: parent
-        anchors.leftMargin: Theme.space4
-        anchors.rightMargin: Theme.space4
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
         anchors.topMargin: row.verticalPadding
         anchors.bottomMargin: row.verticalPadding
-        spacing: Theme.space3
+        spacing: 10
     }
 }

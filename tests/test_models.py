@@ -5,7 +5,7 @@ import pytest
 
 from openweir.host.base import Connection, HostStatus, Proxy, ProxyGroup, TrafficSample
 from openweir.models import format as fmt
-from openweir.models.proxies import main_group, resolve, sort_proxies
+from openweir.models.proxies import main_group, resolve
 from openweir.models.tunnel import HISTORY_LENGTH, TunnelSession
 from tests.support.simulated import GB, MB, SimulatedHost
 
@@ -92,22 +92,6 @@ def test_nested_groups_resolve_to_the_final_proxy() -> None:
     assert resolved is not None
     assert resolved.name == "香港 01"
     assert resolve(groups, "全球直连") == Proxy("DIRECT", "Direct", None)
-
-
-def test_delay_sort_puts_untested_last() -> None:
-    proxies = (Proxy("a", "VLESS", None), Proxy("b", "VLESS", 90), Proxy("c", "VLESS", 40))
-    assert [p.name for p in sort_proxies(proxies, "delay")] == ["c", "b", "a"]
-    assert [p.name for p in sort_proxies(proxies, "config")] == ["a", "b", "c"]
-
-
-def test_delay_sort_follows_the_test() -> None:
-    proxies = (
-        Proxy("a", "VLESS", 40, 30),
-        Proxy("b", "VLESS", 90, 10),
-        Proxy("c", "Hysteria2", 20, None),  # no TCP server to dial
-    )
-    assert [p.name for p in sort_proxies(proxies, "delay", "http")] == ["c", "a", "b"]
-    assert [p.name for p in sort_proxies(proxies, "delay", "tcp")] == ["b", "a", "c"]
 
 
 def test_session_tracks_history_and_connection_rates() -> None:

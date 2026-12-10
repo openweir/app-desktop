@@ -21,9 +21,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/overview-light.png">
-    <img src="docs/images/overview-light.png" alt="OpenWeir 概览页：已连接，显示出站模式、当前节点、实时流量、订阅用量和最近连接">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
+    <img src="docs/images/home-light.png" alt="OpenWeir 首页：已保护，左侧按地区列出节点，右侧地图标出出口，下方连接卡片显示节点、模式和断开按钮">
   </picture>
 </p>
 
@@ -44,14 +44,14 @@ OpenWeir 用来管理你的代理订阅、节点和分流规则。OpenWeir 本�
 ## 连接与分流
 
 - **一个开关连接**：Windows 和 Linux 可选择 TUN、系统代理（Linux 上限 GNOME 和 KDE）或同时启用；macOS 通过 Network Extension 接管流量。
-  在概览页查看连接状态、当前模式和实时流量。
+  首页一眼看到是否受保护、从哪个地区出去、用哪个节点，一下就能连接、换节点或换模式。
 - **集中管理订阅**：导入各种常见格式的订阅（mihomo/Clash、sing-box、Xray、分享链接、Surge、Loon、Shadowrocket、Quantumult X、SIP008），或本地配置文件，设置定时更新，通过 `openweir://`、`clash://`、
   `mihomo://`、`clashmeta://` 链接一键导入。支持全局覆写和单份订阅覆写。
-- **服务商账户（可选）**：登录一个或多个 OpenWeir 服务商，账户里的订阅自动成为这里的订阅。「账户」页显示流量、到期、
-  钱包、套餐和订单，续费和付款在服务商的网页上完成。
+- **服务商账户（可选）**：登录一个或多个 OpenWeir 服务商，账户里的订阅自动成为这里的订阅。「账号」页显示流量、到期
+  和自动续费；购买、续费、充值和订单都在服务商的用户中心完成，应用内不做购买。
 - **使用订阅规则，或建立自己的方案**：把多个订阅的节点合成节点池，按地区组织，自建策略组；按服务、域名和
   IP 段设置分流。规则测试可以预览目标网站会走哪条规则，方案支持导入与导出。
-- **选择与排查节点**：切换规则、全局和直连模式，选择策略组与节点，进行 HTTP 或 TCP 握手延迟测试，查看连接列表
+- **选择与排查节点**：切换智能、全局和直连模式，选择策略组与节点，进行 HTTP 或 TCP 握手延迟测试，查看连接列表
   和内核日志。
 
 <picture>
@@ -130,4 +130,4 @@ OpenWeir 以 [GPL-3.0-only](LICENSE) 发布，使用基于 [mihomo](https://gith
 ## 致谢
 
 OpenWeir 桌面端基于 [Solaris](https://github.com/openweir/Solaris)（GPL-3.0-only，作者 Ember Moth）开发，
-保留其完整提交历史，此后独立维护。感谢 Solaris 及 mihomo 的作者与贡献者。
+保留其完整提交历史，此后独立维护。感谢 Solaris 及 mihomo 的作者与贡献者。首页的地图用 [Natural Earth](https://www.naturalearthdata.com/) 1:110m 的陆地轮廓（公有领域）绘制，数据随应用分发，不联网下载。地区的圆形旗帜来自 HatScripts 的 [circle-flags](https://github.com/HatScripts/circle-flags) 2.9.0（MIT），不随应用分发：每个旗帜第一次显示时从 jsDelivr 或 GitHub 下载一次，存在本机（见[隐私说明](PRIVACY.md)）。

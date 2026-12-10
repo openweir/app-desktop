@@ -758,10 +758,6 @@ class BackupViewModel(QObject):
         return self._google is not None
 
     @Property(bool, notify=changed)
-    def googleOn(self) -> bool:
-        return self._target(GOOGLE_DRIVE) is not None
-
-    @Property(bool, notify=changed)
     def googleSigningIn(self) -> bool:
         return self._task == SIGNING_IN
 

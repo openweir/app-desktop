@@ -266,17 +266,6 @@ class RoutingViewModel(QObject):
         return bool(self._error)
 
     @Property(str, notify=changed)
-    def usingLabel(self) -> str:
-        """What the overview's 当前使用 row says (routing.md §4.6)."""
-        if self._routing.mode == MODE_PROFILE:
-            active = self._list.active_profile()
-            if active is not None:
-                return self.tr("「{name}」自带的规则").format(name=active.name)
-            return self.tr("未选择")
-        plan = self.plan()
-        return self.tr("「{name}」方案").format(name=plan.name) if plan else self.tr("未选择")
-
-    @Property(str, notify=changed)
     def sidebarLabel(self) -> str:
         if self._routing.mode == MODE_PROFILE:
             active = self._list.active_profile()
@@ -426,17 +415,6 @@ class RoutingViewModel(QObject):
         names = {rule.id: text.rule_name(rule) for rule in plan.rules} if plan else {}
         names[plans.FALLBACK_ENTRY] = self.tr("其他流量")
         return names
-
-    def pool_sources(self) -> tuple[dict[str, str], frozenset[str]]:
-        """For the proxies page: each pool node's subscription, and the region groups' names;
-        empty unless the tunnel routes with a plan."""
-        report = self._routing.report
-        if self._routing.mode != MODE_PLAN or report is None:
-            return {}, frozenset()
-        names = {p.id: p.name for p in self._list.profiles}
-        sources = {node.name: names.get(node.source_id, "") for node in report.nodes}
-        regions = frozenset(g.name for g in report.groups if g.kind == "region")
-        return sources, regions
 
     # -- plans -------------------------------------------------------------------------------
     @Property("QVariantList", notify=changed)  # pyright: ignore[reportArgumentType]

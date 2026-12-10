@@ -4,15 +4,17 @@ import re
 from pathlib import Path
 
 import pytest
+from PySide6.QtQml import QQmlEngine, QQmlExpression
 
 from scripts.gen_theme import DESIGN_MD, THEME_QML, color_modes, frontmatter, render
 from scripts.qmllint import check
+from tests.support.window import Loaded, every_item, kind
 
 TOKENS = frontmatter(DESIGN_MD.read_text(encoding="utf-8"))
 LIGHT, DARK = color_modes(TOKENS["colors"])
 
 # Where DESIGN.md puts each foreground, and the WCAG AA ratio it needs there: 4.5 for text,
-# 3 for icons, lines, rings and control outlines.
+# 3 for icons, marks and the text it lets go below 4.5 (placeholders, notes).
 ROWS = ["background", "surface", "surface-subtle", "surface-selected"]
 PAIRS = [
     *[
@@ -20,26 +22,26 @@ PAIRS = [
         for text in [
             "text",
             "text-secondary",
-            "text-tertiary",
             "text-muted",
             "link",
-            "info",
-            "success",
-            "warning",
-            "latency-poor",
-            "danger",
+            "success-text",
+            "warning-text",
+            "danger-text",
+            "info-text",
+            "neutral-text",
         ]
     ],
-    ("text", ["sidebar", "sidebar-hover"], 4.5),  # nav items
-    ("text-secondary", ["sidebar", "sidebar-hover"], 4.5),
-    ("text-muted", ["sidebar"], 4.5),  # the sidebar's captions
-    ("text-tertiary", ["control-track"], 4.5),  # unselected segments
-    ("primary", ["surface"], 4.5),  # rate-download-glyph
-    ("chart-upload", ["surface"], 4.5),  # rate-upload-glyph
+    ("text-tertiary", ["background", "surface"], 3),  # placeholders, chevrons, notes
+    (
+        "text",
+        ["sidebar", "sidebar-hover", "sidebar-current", "control-track", "control-thumb"],
+        4.5,
+    ),
+    ("text-secondary", ["sidebar"], 4.5),  # the rail's labels
+    ("accent", ["sidebar-current", "surface-selected"], 3),  # the rail's current icon, chips
     ("on-primary", ["primary", "primary-hover", "primary-pressed"], 4.5),
-    ("primary", ["background", "sidebar", "surface", "surface-selected"], 3),
-    ("border-control", ["background", "surface", "surface-selected"], 3),
-    ("surface", ["border-control", "primary"], 3),  # the switch thumb on its track
+    ("focus", ["background", "surface"], 3),
+    ("danger-text", ["control-track"], 4.5),  # 断开 and destructive buttons
 ]
 
 
@@ -82,7 +84,14 @@ def test_contrast_meets_design_md(palette: dict[str, str]) -> None:
 
 
 def test_dark_backgrounds_are_not_black_and_rise_with_elevation() -> None:
-    layers = ["control-track", "background", "sidebar", "surface", "surface-selected"]
+    layers = [
+        "background",
+        "sidebar",
+        "surface",
+        "surface-subtle",
+        "control-track",
+        "control-thumb",
+    ]
     levels = [luminance(DARK[name]) for name in layers]
     assert levels == sorted(levels)
     assert all(DARK[name] != "#000000" for name in layers)
@@ -108,3 +117,46 @@ def test_components_see_their_own_search_field() -> None:
         and not re.search(r"^import QtQuick\.Controls.*^import \"\.\"$", text, re.M | re.S)
     ]
     assert hidden == []
+
+
+# The longest path, in commands or points, that Qt Quick's curve renderer may fill.
+CURVE_FILL_LIMIT = 500
+# A shape's longest filled path if the curve renderer draws it, else 0.
+CURVE_FILLED = """(function () {
+    if (preferredRendererType !== Shape.CurveRenderer)
+        return 0
+    let longest = 0
+    for (const shapePath of data) {
+        if (shapePath.fillColor === undefined || shapePath.fillColor.a === 0)
+            continue
+        for (const element of shapePath.pathElements) {
+            const path = element.path  // PathSvg's commands, or PathPolyline's points
+            const steps = typeof path === "string" ? path.match(/[A-Za-z]/g) : path
+            longest = Math.max(longest, steps?.length ?? 0)
+        }
+    }
+    return longest
+})()"""
+
+
+def test_the_curve_renderer_fills_short_paths_only(loaded: Loaded) -> None:
+    """The curve renderer works a fill out on the GUI thread as its shape first shows, in a
+    time that grows far faster than the path: filling the home map's land took 40 seconds,
+    and the window answered nothing meanwhile, not even the installer asking it to quit. The
+    offscreen platform draws with the software scene graph, which never runs that renderer,
+    so the paths it would fill are measured instead."""
+    filled: dict[str, int] = {}
+    for item in every_item(loaded.window.contentItem()):
+        if not item.inherits("QQuickShape"):
+            continue
+        expression = QQmlExpression(QQmlEngine.contextForObject(item), item, CURVE_FILLED)
+        longest, _ = expression.evaluate()
+        assert not expression.hasError(), expression.error().toString()
+        owner = item.parentItem()
+        while owner is not None and kind(owner).startswith("QQuick"):
+            owner = owner.parentItem()
+        name = kind(owner) if owner is not None else ""
+        filled[name] = max(filled.get(name, 0), int(longest))
+    assert "Icon" in filled
+    assert "WorldMap" in filled
+    assert {name: n for name, n in filled.items() if n > CURVE_FILL_LIMIT} == {}

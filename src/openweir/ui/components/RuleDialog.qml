@@ -171,7 +171,7 @@ AppDialog {
                 visible: text !== ""
                 text: dialog.editor.textError
                 role: Theme.type.caption
-                color: Theme.danger
+                color: Theme.dangerText
                 elide: Text.ElideRight
             }
         }
@@ -217,7 +217,7 @@ AppDialog {
             visible: text !== ""
             text: dialog.editor.error
             role: Theme.type.caption
-            color: Theme.danger
+            color: Theme.dangerText
             wrapMode: Text.Wrap
         }
     }

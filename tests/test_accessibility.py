@@ -13,14 +13,22 @@ from pytestqt.qtbot import QtBot
 
 from tests.support.window import Loaded, accessible, find, find_all, kind
 
-PAGES = ["overview", "proxies", "profiles", "routing", "connections", "logs", "settings"]
+# The rail's pages, and after a slash the tab a page shows: each tab has controls of its own.
+PAGES = [
+    "home",
+    "profiles",
+    "routing",
+    "activity/connections",
+    "activity/logs",
+    "settings/general",
+    "settings/connection",
+    "settings/advanced",
+]
 PAGE_TYPES = {
-    "overview": "OverviewPage",
-    "proxies": "ProxiesPage",
+    "home": "HomePage",
     "profiles": "ProfilesPage",
     "routing": "RoutingPage",
-    "connections": "ConnectionsPage",
-    "logs": "LogsPage",
+    "activity": "ActivityPage",
     "settings": "SettingsPage",
 }
 Role = QAccessible.Role
@@ -28,26 +36,33 @@ COMMA = "，"  # noqa: RUF001  # between the parts of what a screen reader is to
 
 
 def show_page(qtbot: QtBot, loaded: Loaded, page: str) -> QQuickItem:
-    """Open ``page`` once its data is in, in the smallest window, so that pages scroll."""
+    """Open ``page``, on the tab after its slash, once its data is in, in the smallest window,
+    so that pages scroll."""
     window, view_models = loaded.window, loaded.view_models
     window.setWidth(window.minimumWidth())
     window.setHeight(window.minimumHeight())
     qtbot.waitUntil(lambda: view_models.overview.property("connected"))
-    view_models.shell.setPage(page)
-    if page == "proxies":
-        qtbot.waitUntil(lambda: view_models.proxies.property("currentGroup") != "")
-    if page == "connections":
+    name, _, tab = page.partition("/")
+    view_models.shell.setPage(name)
+    if name == "home":
+        qtbot.waitUntil(lambda: view_models.proxies.property("servers").rowCount() > 0)
+    if tab == "connections":
         qtbot.waitUntil(lambda: view_models.connections.property("total") > 0)
-    if page == "logs":
+    if tab == "logs":
         qtbot.waitUntil(lambda: view_models.logs.property("count") > 0)
-    if page == "routing":
+    if name == "routing":
         qtbot.waitUntil(lambda: view_models.routing._profile_routes.property("running"))
+    content = loaded.item(lambda i: kind(i) == PAGE_TYPES[name])
+    if tab:
+        content.setProperty("tab", tab)
     qtbot.wait(100)
-    return loaded.item(lambda i: kind(i) == PAGE_TYPES[page])
+    return content
 
 
 def nav_item(loaded: Loaded, page: str) -> QQuickItem:
-    return loaded.item(lambda i: kind(i) == "NavItem" and i.property("page") == page)
+    """The rail's tab of ``page``, whatever tab of it shows."""
+    name = page.partition("/")[0]
+    return loaded.item(lambda i: kind(i) == "NavItem" and i.property("page") == name)
 
 
 def tab_cycle(qtbot: QtBot, loaded: Loaded, start: QQuickItem) -> list[QQuickItem]:
@@ -120,42 +135,47 @@ def test_my_plan_is_reached_by_tab_with_names_and_rings(qtbot: QtBot, loaded: Lo
 
 @pytest.mark.usefixtures("screen_reader")
 def test_custom_controls_tell_their_role_and_state(qtbot: QtBot, loaded: Loaded) -> None:
-    content = show_page(qtbot, loaded, "overview")
+    show_page(qtbot, loaded, "home")
+    overview = loaded.view_models.overview
 
-    segments = find_all(content, lambda i: accessible(i).role == Role.RadioButton)
+    card = loaded.item(lambda i: kind(i) == "ConnectionCard")
+    segments = find_all(card, lambda i: accessible(i).role == Role.RadioButton)
     assert [(accessible(s).name, accessible(s).checked) for s in segments] == [
-        ("规则", True),
+        ("智能", True),
         ("全局", False),
         ("直连", False),
     ]
-    group = loaded.item(lambda i: kind(i) == "SegmentedControl")
+    group = find(card, lambda i: kind(i) == "SegmentedControl")
+    assert group is not None
     assert (accessible(group).role, accessible(group).name) == (Role.Grouping, "模式")
 
-    # The only connection control (DESIGN.md "连接开关").
-    connection = loaded.item(lambda i: kind(i) == "AppSwitch")
-    assert (accessible(connection).role, accessible(connection).name) == (Role.Switch, "连接")
-    assert accessible(connection).checked == loaded.view_models.overview.property("connectionOn")
-
-    chart = loaded.item(lambda i: kind(i) == "TrafficChart")
-    assert accessible(chart).role == Role.Graphic
-    assert accessible(chart).description.startswith("下载 ")  # the current rates
+    # The only connection control, whose name tells the state (DESIGN.md "连接卡片").
+    connection = loaded.item(lambda i: i.objectName() == "connectButton")
+    place = overview.property("exitPlace") or overview.property("nodeName")
+    assert accessible(connection).role == Role.Button
+    assert accessible(connection).name == f"已连接{COMMA}{place}{COMMA}断开"
 
     usage = loaded.item(lambda i: kind(i) == "UsageBar")
     assert accessible(usage).role == Role.ProgressBar
 
-    title = loaded.item(lambda i: kind(i) == "PageHeader")
-    heading = find(title, lambda i: accessible(i).role == Role.Heading)
+    # The state at the map's top left: a status bar that reads the title and where traffic
+    # goes, whose title is a heading (DESIGN.md "状态区").
+    status = loaded.item(lambda i: i.objectName() == "homeStatus")
+    assert accessible(status).role == Role.StatusBar
+    heading = find(status, lambda i: accessible(i).role == Role.Heading)
     assert heading is not None
-    status = find(title, lambda i: accessible(i).role == Role.StaticText and i is not heading)
-    assert status is not None
-    # The detail has the uptime in seconds, which the page reads once a second.
-    overview = loaded.view_models.overview
-    qtbot.waitUntil(lambda: accessible(status).name == overview.property("statusDetail"))
+    assert accessible(heading).name == overview.property("homeTitle") == "已保护"
+    qtbot.waitUntil(
+        lambda: (
+            accessible(status).name
+            == f"{overview.property('homeTitle')}{COMMA}{overview.property('homeDetail')}"
+        )
+    )
 
-    nav = nav_item(loaded, "overview")
+    nav = nav_item(loaded, "home")
     assert (accessible(nav).role, accessible(nav).selected) == (Role.PageTab, True)
 
-    content = show_page(qtbot, loaded, "settings")
+    show_page(qtbot, loaded, "settings/connection")
     select = loaded.item(lambda i: kind(i) == "AppSelect")
     assert (accessible(select).role, accessible(select).name) == (Role.ComboBox, "TUN 协议栈")
     assert accessible(select).description == "mips"
@@ -254,7 +274,10 @@ def test_rows_and_menus_are_read_out(qtbot: QtBot, loaded: Loaded) -> None:
     rows = find_all(content, lambda i: kind(i) == "ProfileRow")
     first = accessible(rows[0])
     assert (first.role, first.name) == (Role.ListItem, "示例订阅 A")
-    assert first.description.startswith("订阅 · sub.example.com · 9 个节点 · 规则使用中。")
+    # The caption line, then the usage, the expiry and the last update.
+    assert first.description.startswith(
+        f"订阅 · sub.example.com · 9 个节点 · 规则使用中{COMMA}用量 "
+    )
     assert "2026-12-31" in first.description
 
     more = find(rows[1], lambda i: kind(i) == "IconButton")
@@ -276,7 +299,7 @@ def test_rows_and_menus_are_read_out(qtbot: QtBot, loaded: Loaded) -> None:
     assert not accessible(items[2]).checked  # 示例订阅 B is updated by hand
     loaded.key(qtbot, Qt.Key.Key_Escape)
 
-    content = show_page(qtbot, loaded, "connections")
+    show_page(qtbot, loaded, "activity/connections")
     table = loaded.item(lambda i: kind(i) == "ConnectionsPage")
     box = find(table, lambda i: accessible(i).role == Role.Table)
     assert box is not None
@@ -476,20 +499,23 @@ def test_lists_keep_the_focus_while_they_update(qtbot: QtBot, loaded: Loaded) ->
     qtbot.waitUntil(lambda: not view_models.profiles.property("model").rows[1].updating)
     assert loaded.focused() is more
 
-    # Selecting a node from the keyboard: the core confirms it and the list updates in place.
-    page = show_page(qtbot, loaded, "proxies")
-    node = find(page, lambda i: i.property("name") == "日本 01" and i.activeFocusOnTab())
+    # Selecting a node in the home's server panel from the keyboard: the core confirms it and
+    # the list updates in place.
+    page = show_page(qtbot, loaded, "home")
+    node = find(page, lambda i: kind(i) == "ServerRowItem" and i.property("label") == "香港 02")
     assert node is not None
+    assert not node.property("selected")
     node.forceActiveFocus(Qt.FocusReason.TabFocusReason)
     with qtbot.waitSignal(view_models.proxies.selectionApplied):
         loaded.key(qtbot, Qt.Key.Key_Space, wait=0)
-    # The overview and the proxies page each read the selection again; wait for both.
+    # The overview and the server panel each read the selection again; wait for both.
     qtbot.waitUntil(
-        lambda: view_models.overview.property("nodeName") == "日本 01" and node.property("selected")
+        lambda: view_models.overview.property("nodeName") == "香港 02" and node.property("selected")
     )
     assert loaded.focused() is node
+    assert node.property("label") == "香港 02"
     loaded.key(qtbot, Qt.Key.Key_Down)
-    assert loaded.focused().property("name") != "日本 01"  # the arrows move between nodes
+    assert loaded.focused().property("label") != "香港 02"  # the arrows move between rows
     assert loaded.warnings == []
 
 
@@ -498,7 +524,7 @@ def test_the_row_the_arrows_select_in_a_table_is_read_out(qtbot: QtBot, loaded: 
     """The table keeps the focus while the arrows move the selection, so the row it moves
     to is announced as the row itself reads (DESIGN.md "表格", "读屏")."""
     connections = loaded.view_models.connections
-    page = show_page(qtbot, loaded, "connections")
+    page = show_page(qtbot, loaded, "activity/connections")
     table = find(page, lambda i: accessible(i).role == Role.Table)
     assert table is not None
     table.forceActiveFocus(Qt.FocusReason.TabFocusReason)

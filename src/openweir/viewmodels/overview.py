@@ -5,24 +5,22 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections import Counter
 from collections.abc import Callable, Coroutine
-from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtQml import QmlElement, QmlUncreatable
 
 from openweir.desktop.login import LoginItem, LoginItemStatus, open_login_settings
-from openweir.host.base import HostError, ProxyGroup, TunnelHost
+from openweir.host.base import HostError, Proxy, ProxyGroup, TunnelHost
 from openweir.i18n import QT_TRANSLATE_NOOP
 from openweir.models import format as fmt
 from openweir.models.library import ProfileLibrary
 from openweir.models.proxies import main_group, resolve
+from openweir.models.regions import OTHER, PLACES, region_name, region_of
 from openweir.models.settings import Settings, SettingsError, SettingsStore
 from openweir.models.tunnel import TunnelSession, TunnelSnapshot
 from openweir.viewmodels.common.async_runner import AsyncRunner
-from openweir.viewmodels.common.keyed_list import KeyedListModel
 from openweir.viewmodels.feedback import failure_text
 
 QML_IMPORT_NAME = "OpenWeir"
@@ -31,7 +29,7 @@ QML_IMPORT_MAJOR_VERSION = 1
 REFRESH_MS = 1000
 GROUPS_EVERY_TICKS = 5
 MODES = (
-    {"value": "rule", "label": QT_TRANSLATE_NOOP("OverviewViewModel", "规则")},
+    {"value": "rule", "label": QT_TRANSLATE_NOOP("OverviewViewModel", "智能")},
     {"value": "global", "label": QT_TRANSLATE_NOOP("OverviewViewModel", "全局")},
     {"value": "direct", "label": QT_TRANSLATE_NOOP("OverviewViewModel", "直连")},
 )
@@ -45,26 +43,6 @@ STATE_TITLES = {
 
 def _normalized(history: tuple[int, ...], scale: float) -> list[float]:
     return [value / scale for value in history]
-
-
-@dataclass(frozen=True)
-class RecentRow:
-    """One of the busiest connections, by its host: the row stays while it is among them."""
-
-    id: str  # the host, and which of its connections this is, the busiest first
-    host: str
-    route: str
-    rate: str
-
-
-def _recent_rows(snapshot: TunnelSnapshot | None) -> list[RecentRow]:
-    seen: Counter[str] = Counter()
-    rows = []
-    for r in snapshot.recent if snapshot else ():
-        seen[r.host] += 1
-        rate = fmt.rate(r.download_bytes_per_second)
-        rows.append(RecentRow(f"{r.host}\n{seen[r.host]}", r.host, r.route, rate))
-    return rows
 
 
 @QmlElement
@@ -136,8 +114,6 @@ class OverviewViewModel(QObject):
         self._timer.timeout.connect(self.refresh)
         # Updated in place each second, so the overview keeps its rows and a screen reader
         # its place among them.
-        self._recent = KeyedListModel(["host", "route", "rate"], self)
-        self.changed.connect(self._sync_recent)
 
     def start(self) -> None:
         if self._login_pending and self._login_item is not None:
@@ -522,6 +498,9 @@ class OverviewViewModel(QObject):
 
     @Property(str, notify=changed)
     def statusTitle(self) -> str:
+        return self._status_title()
+
+    def _status_title(self) -> str:
         # The service restarts for its new owner while it is taken over.
         if self._other_user or self._taking_over:
             return self.tr("其他用户正在使用")
@@ -541,6 +520,9 @@ class OverviewViewModel(QObject):
 
     @Property(str, notify=changed)
     def statusDetail(self) -> str:
+        return self._status_detail()
+
+    def _status_detail(self) -> str:
         if self._taking_over:
             return self.tr("正在接管…")
         if self._other_user and not self._error:
@@ -594,6 +576,9 @@ class OverviewViewModel(QObject):
     @Property(str, notify=changed)
     def connectionDetail(self) -> str:
         """The switch's second line: what it is doing, or why it could not."""
+        return self._connection_detail()
+
+    def _connection_detail(self) -> str:
         if not self._pending:
             match self._recovery():
                 case "sleeping":
@@ -661,11 +646,6 @@ class OverviewViewModel(QObject):
         return self._switch_error
 
     @Property(str, notify=changed)
-    def nodeGroup(self) -> str:
-        group = main_group(list(self._groups))
-        return group.name if group else self.tr("节点")
-
-    @Property(str, notify=changed)
     def nodeName(self) -> str:
         group = main_group(list(self._groups))
         proxy = resolve(list(self._groups), group.name) if group else None
@@ -683,9 +663,97 @@ class OverviewViewModel(QObject):
     def nodeDelay(self) -> str:
         return self._node_latency()[0]
 
+    # -- the home (DESIGN.md "首页") ------------------------------------------------------------
+    def _home_state(self) -> str:
+        """The state the home's glow, title and connection card show."""
+        if self._other_user or self._taking_over:
+            return "waiting"
+        if not self._pending:
+            match self._recovery():
+                case "sleeping" | "waiting_network":
+                    return "waiting"
+                case "connecting":
+                    return "connecting"
+                case "failed":
+                    return "failed"
+            if self._extension_setup:
+                return "waiting"
+        if self._changing():
+            return "connecting"
+        if self._connection_error or self._state() == "failed":
+            return "failed"
+        return "protected" if self._connected() else "unprotected"
+
     @Property(str, notify=changed)
-    def nodeDelayLevel(self) -> str:
-        return self._node_latency()[1]
+    def homeState(self) -> str:
+        """``protected``, ``unprotected``, ``connecting``, ``failed`` or ``waiting``."""
+        return self._home_state()
+
+    @Property(str, notify=changed)
+    def homeTitle(self) -> str:
+        state = self._home_state()
+        if state == "protected":
+            return self.tr("已保护")
+        if state == "unprotected":
+            return self.tr("未保护")
+        if state == "connecting" and self._changing() == "start" and not self._recovering():
+            return self.tr("连接中…")
+        return self._status_title()
+
+    @Property(str, notify=changed)
+    def homeDetail(self) -> str:
+        """The line under the title: where traffic goes now, or why it does not."""
+        state = self._home_state()
+        if state == "protected":
+            return self._place()
+        if state == "unprotected":
+            return self.tr("流量没有经过代理")
+        if state == "connecting" and self._changing() == "start" and not self._recovering():
+            place = self._place()
+            return self.tr("正在连接 {place}").format(place=place) if place else ""
+        return self._connection_detail() or self._status_detail()
+
+    @Property(str, notify=changed)
+    def uptime(self) -> str:
+        if not self._connected() or self._snapshot is None:
+            return ""
+        started = self._snapshot.status.started_at_unix_ms / 1000
+        return fmt.uptime(int(self._clock() - started))
+
+    def _node(self) -> Proxy | None:
+        groups = list(self._groups)
+        group = main_group(groups)
+        return resolve(groups, group.name) if group else None
+
+    def _region(self) -> str:
+        node = self._node()
+        if node is None or node.type in ("Direct", "Reject"):
+            return ""
+        code = region_of(node.name)
+        return "" if code == OTHER else code
+
+    def _place(self) -> str:
+        """The exit: 日本 · 东京 03, or the node alone when its name gives no region."""
+        node = self._node()
+        if node is None:
+            return ""
+        code = self._region()
+        return f"{region_name(code)} · {node.name}" if code else node.name
+
+    @Property(str, notify=changed)
+    def exitRegion(self) -> str:
+        """The region code of the node traffic leaves through; "" when unknown."""
+        return self._region()
+
+    @Property(str, notify=changed)
+    def exitPlace(self) -> str:
+        return self._place()
+
+    @Property("QVariantMap", notify=changed)  # pyright: ignore[reportArgumentType]
+    def mapHome(self) -> dict[str, float]:
+        """Where the map rests: the exit's region, or East Asia while it is unknown."""
+        lon, lat = PLACES.get(self._region(), (115.0, 30.0))
+        return {"lon": lon, "lat": lat}
 
     # -- traffic -----------------------------------------------------------------------------
     def _latest(self, pick: Callable[[Any], int], formatter: Callable[[int], str]) -> str:
@@ -708,6 +776,11 @@ class OverviewViewModel(QObject):
     def upTotal(self) -> str:
         return self._latest(lambda s: s.up_total_bytes, fmt.size)
 
+    @Property(str, notify=changed)
+    def sessionTotal(self) -> str:
+        """This connection's traffic, down and up together: the connection card's 本次 5.2 GB."""
+        return self._latest(lambda s: s.down_total_bytes + s.up_total_bytes, fmt.size)
+
     def _scale(self) -> float:
         if self._snapshot is None:
             return 1.0
@@ -720,18 +793,3 @@ class OverviewViewModel(QObject):
     @Property("QVariantList", notify=changed)  # pyright: ignore[reportArgumentType]
     def upPoints(self) -> list[float]:
         return _normalized(self._snapshot.up_history, self._scale()) if self._snapshot else []
-
-    # -- connections -------------------------------------------------------------------------
-    @Property(QObject, constant=True)
-    def recent(self) -> KeyedListModel:
-        """The busiest connections as RecentRow items."""
-        return self._recent
-
-    def _sync_recent(self) -> None:
-        self._recent.sync(_recent_rows(self._snapshot))
-
-    @Property(str, notify=changed)
-    def connectionsLink(self) -> str:
-        if not self._connected() or self._snapshot is None:
-            return self.tr("全部")
-        return self.tr("全部 %n 个", "", self._snapshot.status.connection_count)

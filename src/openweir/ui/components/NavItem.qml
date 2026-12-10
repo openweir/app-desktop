@@ -1,54 +1,53 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// nav-item, nav-item-hover and nav-item-active.
+// A page in the rail (DESIGN.md "侧栏导航"): its icon over a short label; rail-item,
+// rail-item-hover and rail-item-current.
 AbstractButton {
     id: item
 
     property string page  // the page it opens, by ShellViewModel's id
     property string iconName
     property bool active
+    // What screen readers hear: the page's full name, where the label may be a shortening.
+    property string fullName: text
 
-    implicitHeight: Theme.rowSingle
-    leftPadding: Theme.space3
-    rightPadding: Theme.space3
+    implicitWidth: Theme.railItemWidth
+    implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
+    topPadding: Theme.space2
+    bottomPadding: 6
+    leftPadding: 2
+    rightPadding: 2
     Accessible.role: Accessible.PageTab
-    Accessible.name: text
+    Accessible.name: fullName
     Accessible.selected: active
 
-    contentItem: Row {
-        spacing: 10
+    contentItem: Column {
+        spacing: Theme.space1
 
         Icon {
-            anchors.verticalCenter: parent.verticalCenter
+            anchors.horizontalCenter: parent.horizontalCenter
             name: item.iconName
-            color: item.active ? Theme.primary : Theme.textMuted
+            size: 19
+            color: item.active ? Theme.accent : (item.hovered ? Theme.text : Theme.textSecondary)
         }
 
         UiText {
-            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
             text: item.text
-            role: item.active ? Theme.type.bodyMdStrong : Theme.type.labelMd
-            color: item.active ? Theme.text : Theme.textSecondary
+            role: Theme.type.labelXs
+            color: item.active || item.hovered ? Theme.text : Theme.textSecondary
+            elide: Text.ElideRight
         }
     }
 
-    background: Item {
-        Rectangle {
-            anchors.fill: parent
-            anchors.topMargin: 1
-            anchors.bottomMargin: -1
-            radius: Theme.radiusMd
-            color: Theme.shadowNav
-            visible: item.active
-        }
-        Rectangle {
-            anchors.fill: parent
-            radius: Theme.radiusMd
-            color: item.active ? Theme.surface : (item.hovered ? Theme.sidebarHover : "transparent")
-        }
+    background: Rectangle {
+        radius: Theme.radiusRow
+        color: item.active ? Theme.sidebarCurrent : (item.hovered ? Theme.sidebarHover : "transparent")
+
         FocusRing {
-            targetRadius: Theme.radiusMd
+            targetRadius: Theme.radiusRow
             visible: item.visualFocus
         }
     }

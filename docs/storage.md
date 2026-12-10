@@ -18,8 +18,7 @@
     （[exits.md](exits.md) 第 8 节）；
   - 应用内组网网络的凭据（系统凭据库），不进备份；网络本身进备份（[mesh.md](mesh.md) 10.2 节）。
   - 服务商账户的会话令牌（系统凭据库的 `provider:<服务商 id>`，D56）和订阅链接（只在内存里，D57），都不进数据库和
-    备份（[accounts.md](accounts.md) 4.1 节）；账户页的钱包、套餐和订单每次显示时向服务商读取，不存储
-    （accounts.md 6.1 节）。
+    备份（[accounts.md](accounts.md) 4.1 节）；钱包、套餐和订单应用不读取，也不存储（accounts.md 6.1 节）。
 - **读写方**：数据库只由界面进程以当前用户身份读写。服务和系统扩展都不访问它，它们从宿主请求里拿到配置。
 - **系统凭据库**：上面说的"系统凭据库"经 `keyring` 读写：macOS 是钥匙串，Windows 是凭据管理器，Linux 是 Secret Service
   （GNOME Keyring、KWallet 等经 D-Bus 提供）。Linux 上界面明确用 `keyring` 的 SecretService 后端，不靠 entry point 去找

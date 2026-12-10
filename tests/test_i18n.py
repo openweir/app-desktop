@@ -145,10 +145,10 @@ def test_english_formats() -> None:
 @pytest.mark.usefixtures("english")
 def test_english_plurals() -> None:
     def groups(count: int) -> str:
-        return QCoreApplication.translate("ProxiesViewModel", "%n 个代理组", None, count)
+        return QCoreApplication.translate("ProxiesViewModel", "%n 个策略组", None, count)
 
-    assert groups(1) == "1 proxy group"
-    assert groups(3) == "3 proxy groups"
+    assert groups(1) == "1 group"
+    assert groups(3) == "3 groups"
 
 
 def prop(view_model: QObject, name: str) -> Any:
@@ -176,22 +176,34 @@ def test_english_view_models(qtbot: QtBot, view_models: ViewModels) -> None:
     assert prop(shell, "serviceDetail") == "openweir-v1.0.1\nProtocol v1"
 
     qtbot.waitUntil(lambda: prop(overview, "connected"))
-    assert [page.label for page in prop(shell, "pages").rows][:4] == [
-        "Overview",
-        "Proxies",
+    assert [page.name for page in prop(shell, "pages").rows][:5] == [
+        "Home",
+        "Rules",
+        "Activity",
+        "Accounts",
         "Subscriptions",
-        "Routing",
+    ]
+    assert [page.label for page in prop(shell, "pages").rows][:5] == [
+        "Home",
+        "Rules",
+        "Activity",
+        "Accounts",
+        "Subs",
     ]
     assert prop(overview, "statusTitle") == "Connected"
     assert prop(overview, "statusDetail").startswith("TUN and system proxy · running for ")
     assert prop(overview, "connectLabel") == "Disconnect"
-    assert [mode["label"] for mode in prop(overview, "modeOptions")] == ["Rule", "Global", "Direct"]
-    assert prop(overview, "connectionsLink").startswith("All ")
+    assert [mode["label"] for mode in prop(overview, "modeOptions")] == [
+        "Smart",
+        "Global",
+        "Direct",
+    ]
+    assert prop(overview, "homeTitle") == "Protected"
 
-    qtbot.waitUntil(lambda: prop(proxies, "currentGroup") != "")
-    assert prop(proxies, "summary").endswith(" proxy groups")
-    assert [s["label"] for s in prop(proxies, "sortOptions")] == ["Default", "Name", "Latency"]
-    assert prop(proxies, "currentHint") == "Click to select"
+    qtbot.waitUntil(lambda: rows(proxies, "servers") != [])
+    assert prop(proxies, "panelSummary").startswith("5 groups · 9 servers")
+    auto = next(r for r in rows(proxies, "servers") if r.kind == "auto")
+    assert auto.detail == "Lowest latency · now 香港 02"
 
 
 def test_english_profiles(qtbot: QtBot, view_models: ViewModels) -> None:
@@ -206,8 +218,6 @@ def test_english_profiles(qtbot: QtBot, view_models: ViewModels) -> None:
     )
     assert b.updated == "3 days ago"
     assert (c.source, c.refreshLabel) == ("Local file · config.yaml · 9 proxies", "Reload")
-    assert prop(profiles, "activeDetail") == "sub.example.com · Updated 2 hours ago"
-    assert prop(profiles, "activeExpiry") == "Expires Dec 31, 2026"
     assert prop(profiles, "model").rows[0].autoUpdateLabel == "Update every 12 hours"
     assert prop(profiles, "globalOverrideDetail") == "Applies to both routing modes · Not set"
 

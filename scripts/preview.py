@@ -16,21 +16,24 @@
                                                    # and a plan of them that --plan routes with
     uv run python scripts/preview.py --provider  # signed in to a fake provider: the 账户 page
 
-Profiles live in a temporary directory and links resolve to sample data, so the preview
-touches neither the real profiles nor the network; updates come from a fake GitHub on a
-loopback port, whose installer passes a fake signature check. With --google, Google Drive is a
-fake Google on a loopback port too, whose browser consents at once, and its sign-in stays in
-memory. Without it, OPENWEIR_GOOGLE_CLIENT_ID and OPENWEIR_GOOGLE_CLIENT_SECRET sign in to the real
-Google (docs/maintenance.md §2.8). With --provider, an OpenWeir provider is a fake one on a
-loopback port (tests/support/provider_server.py), signed in to as user@example.com with the
-password "correct horse battery"; the session stays in memory, not in the system's credential
-store. Its user center's links lead nowhere. Source-tree only: the preview's test doubles
-never ship in the package.
+Profiles live in a temporary directory and links resolve to sample data, so the preview touches
+neither the real profiles nor the network; the regions show the flags that
+scripts/gen_screenshots.py fetched into build/flags, and their codes without them. Updates come
+from a fake GitHub on a loopback port, whose installer passes a fake signature check. With
+--google, Google Drive is a fake Google on a loopback port too, whose browser consents at once,
+and its sign-in stays in memory. Without it, OPENWEIR_GOOGLE_CLIENT_ID and
+OPENWEIR_GOOGLE_CLIENT_SECRET sign in to the real Google (docs/maintenance.md §2.8). With
+--provider, an OpenWeir provider is a fake one on a loopback port
+(tests/support/provider_server.py), signed in to as user@example.com with the password "correct
+horse battery"; the session stays in memory, not in the system's credential store. Its user
+center's links lead nowhere. Source-tree only: the preview's test doubles never ship in the
+package.
 """
 
 import argparse
 import contextlib
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -42,6 +45,7 @@ from openweir.app import main
 from openweir.host.base import TAKEOVER_NONE, TAKEOVER_SETTINGS, TAKEOVER_TUN
 from openweir.models import credentials
 from openweir.models.credentials import KeyringCredentials
+from openweir.models.flags import VERSION as FLAGS_VERSION
 from openweir.models.plans import default_plan
 from openweir.models.routing import MODE_PLAN, RoutingStore
 from openweir.models.store import ProfileStore
@@ -56,6 +60,7 @@ from tests.support.simulated import (
     SAMPLE_CONFIG,
     SimulatedFetcher,
     SimulatedHost,
+    offline_flags,
     seed_long_plan,
     seed_profiles,
     seed_provider,
@@ -106,6 +111,9 @@ if __name__ == "__main__":
     ):
         store = ProfileStore(Path(directory))
         seed_profiles(store, time.time(), long_names=args.long_names)
+        flags = Path(__file__).resolve().parents[1] / "build" / "flags"
+        if flags.is_dir():
+            shutil.copytree(flags, Path(directory) / "flags" / f"circle-flags-{FLAGS_VERSION}")
         # The plan of long names is there to choose; --plan routes with it.
         plan = seed_long_plan(store) if args.long_names else None
         if args.plan:
@@ -131,5 +139,6 @@ if __name__ == "__main__":
             appearance=args.appearance,
             updater=Updater(Path(directory), ReleaseSource(github.latest_url), FakeVerifier()),
             google=google.provider(MemoryCredentials()) if google else None,
+            flag_fetch=offline_flags,
         )
     raise SystemExit(code)

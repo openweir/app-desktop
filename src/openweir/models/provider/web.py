@@ -1,11 +1,9 @@
 """The provider's user center pages the app opens in the browser (docs/accounts.md §6.2, D58):
-buying, renewing, paying, topping up, passwords and two-factor all happen there. Each URL is
-the provider's origin plus a fixed path; the only values in it, a subscription id and a plan
-and period from billing, are checked or quoted so they cannot change where it leads."""
+buying, renewing, paying, topping up, orders, passwords and two-factor all happen there. Each
+URL is the provider's origin plus a fixed path; the only value in it, a subscription id from
+billing, is checked so it cannot change where it leads."""
 
 from __future__ import annotations
-
-from urllib.parse import quote
 
 from openweir.models.provider.api import origin as _origin
 from openweir.models.provider.types import PROVIDER_INVALID_ADDRESS, ProviderError
@@ -18,7 +16,7 @@ def _base(origin: str) -> str:
 
 
 def home(origin: str) -> str:
-    """在用户中心打开."""
+    """在用户中心打开: plans, top-ups and orders are reached from there."""
     return f"{_base(origin)}/"
 
 
@@ -32,25 +30,6 @@ def renew(origin: str, remote_id: int) -> str:
 def plans(origin: str) -> str:
     """更换套餐, 选购套餐: the plans on sale."""
     return f"{_base(origin)}/plans"
-
-
-def checkout(origin: str, plan_id: str, period: str | None = None) -> str:
-    """选购 one plan: its checkout opens on the plans page (``<planId>:<period>``; the user
-    center ignores a period it does not sell, such as one_time)."""
-    if not plan_id:
-        raise ValueError("a plan id is required")
-    value = f"{plan_id}:{period}" if period else plan_id
-    return f"{_base(origin)}/plans?checkout={quote(value, safe=':')}"
-
-
-def wallet(origin: str) -> str:
-    """充值, 明细."""
-    return f"{_base(origin)}/wallet"
-
-
-def orders(origin: str) -> str:
-    """订单, 去支付."""
-    return f"{_base(origin)}/orders"
 
 
 def security(origin: str) -> str:

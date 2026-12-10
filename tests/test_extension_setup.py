@@ -66,7 +66,7 @@ def test_approval_from_the_tray_shows_a_guide_and_continues_only_on_request(
     dialog = guide(loaded)
     qtbot.waitUntil(lambda: dialog.property("opened"))
     assert loaded.window.isVisible()
-    assert loaded.view_models.shell.property("currentPage") == "overview"
+    assert loaded.view_models.shell.property("currentPage") == "home"
     assert overview.property("extensionSetup") == "approval"
     assert not overview.property("connectionFailed")
     assert not overview.property("connectionOn")
@@ -83,7 +83,7 @@ def test_approval_from_the_tray_shows_a_guide_and_continues_only_on_request(
     qtbot.waitUntil(lambda: not overview.property("busy"))
     assert overview.property("extensionSetup") == "approval"
     assert activation.calls == 1
-    assert loaded.focused().metaObject().className().startswith("AppSwitch_")
+    assert loaded.focused().objectName() == "connectButton"
 
     guide_button = loaded.item(lambda item: item.property("text") in ("安装指引…", "Setup guide…"))
     guide_button.forceActiveFocus(Qt.FocusReason.TabFocusReason)
@@ -129,9 +129,9 @@ def test_the_guide_shows_on_a_window_that_let_its_pages_go(
     dialog = guide(loaded)
     qtbot.waitUntil(lambda: dialog.property("opened"))
     assert window.isVisible()
-    assert loaded.view_models.shell.property("currentPage") == "overview"
+    assert loaded.view_models.shell.property("currentPage") == "home"
     loaded.key(qtbot, Qt.Key.Key_Escape)
-    assert loaded.focused().metaObject().className().startswith("AppSwitch_")
+    assert loaded.focused().objectName() == "connectButton"
     assert loaded.warnings == []
 
 
@@ -157,7 +157,7 @@ def test_pending_activation_allows_retry_and_recovers_without_restarting(
         displayed.append(item.property("text"))
     assert not any(term in " ".join(displayed).lower() for term in ("重启", "restart", "reboot"))
 
-    # Closing the guide leaves the connection switch usable. Another click asks the
+    # Closing the guide leaves the connect button usable. Another click asks the
     # host again, rather than trusting the previous result for this entire app session.
     loaded.key(qtbot, Qt.Key.Key_Escape)
     assert not dialog.property("visible")

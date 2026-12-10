@@ -101,7 +101,7 @@ def test_while_the_window_hides_only_the_status_is_polled(
     overview, host = view_models.overview, view_models.host
     connections, logs = view_models.connections, view_models.logs
     assert isinstance(host, SimulatedHost)
-    view_models.shell.setPage("connections")
+    view_models.shell.setPage("activity")
     qtbot.waitUntil(lambda: prop(overview, "nodeName") == "香港 01")
     assert connections._timer.isActive()
 
@@ -123,8 +123,9 @@ def test_while_the_window_hides_only_the_status_is_polled(
 
     for name in ("get_status", "poll_traffic", "poll_connections"):
         monkeypatch.setattr(host, name, counting(name))
-    # The overview's own refreshes, by what they ask for: other pages may still read the groups
-    # once (the proxies page on a connection change), which is not the overview polling them.
+    # The overview's own refreshes, by what they ask for: others may still read the groups
+    # once (the home's server panel on a connection change), which is not the overview polling
+    # them.
     asked: list[dict[str, bool]] = []
     refresh = overview._session.refresh
 
@@ -277,7 +278,6 @@ def test_overview_actions(qtbot: QtBot, view_models: ViewModels) -> None:
     assert not prop(overview, "connected")
     assert (prop(overview, "connectionOn"), prop(overview, "connectionDetail")) == (False, "")
     assert (prop(overview, "statusTitle"), prop(overview, "statusDetail")) == ("未连接", "")
-    assert rows(overview, "recent") == []
     assert prop(overview, "downRate") == "—"
 
     # While stopped the switches show, and change, what the next connection asks for.
@@ -370,22 +370,32 @@ def test_a_refused_switch_is_explained_and_not_kept(qtbot: QtBot, tmp_path: Path
         built.shutdown()
 
 
-def test_selecting_a_proxy_updates_both_screens(qtbot: QtBot, view_models: ViewModels) -> None:
+def panel_nodes(proxies: QObject, group: str) -> dict[str, Any]:
+    """The server panel's rows of ``group``'s nodes, by name."""
+    return {r.label: r for r in rows(proxies, "servers") if r.kind == "node" and r.group == group}
+
+
+def test_selecting_a_node_updates_both_screens(qtbot: QtBot, view_models: ViewModels) -> None:
     proxies, overview = view_models.proxies, view_models.overview
-    qtbot.waitUntil(lambda: prop(proxies, "currentGroup") == "节点选择")
-    assert prop(proxies, "currentSelectable")
-    proxies.selectProxy("香港 02")
+    qtbot.waitUntil(lambda: "香港 02" in panel_nodes(proxies, "节点选择"))
+    assert panel_nodes(proxies, "节点选择")["香港 02"].selectable
+    proxies.selectNode("节点选择", "香港 02")
     qtbot.waitUntil(lambda: prop(overview, "nodeName") == "香港 02")
-    # The proxies page refreshes on its own, so it may follow the overview a moment later.
+    # The panel refreshes on its own, so it may follow the overview a moment later.
     qtbot.waitUntil(
-        lambda: [node.name for node in rows(proxies, "nodes") if node.selected] == ["香港 02"]
+        lambda: (
+            [n for n, r in panel_nodes(proxies, "节点选择").items() if r.selected] == ["香港 02"]
+        )
     )
 
-    proxies.selectGroup("自动选择")
-    assert not prop(proxies, "currentSelectable")
-    proxies.selectProxy("日本 01")  # ignored: the core picks for URLTest groups
-    proxies.setSort("delay")
-    assert rows(proxies, "nodes")[0].name == "香港 02"
+    # The core picks within URLTest groups: their nodes cannot be chosen by hand.
+    proxies.toggleGroup("自动选择")
+    proxies.toggleRegion("自动选择", "JP")
+    qtbot.waitUntil(lambda: "日本 01" in panel_nodes(proxies, "自动选择"))
+    assert not panel_nodes(proxies, "自动选择")["日本 01"].selectable
+    proxies.selectNode("自动选择", "日本 01")
+    qtbot.wait(100)
+    assert [n for n, r in panel_nodes(proxies, "自动选择").items() if r.selected] == ["香港 02"]
 
 
 def test_tcp_delay_tests(qtbot: QtBot, view_models: ViewModels) -> None:
@@ -393,22 +403,22 @@ def test_tcp_delay_tests(qtbot: QtBot, view_models: ViewModels) -> None:
     proxies, overview = view_models.proxies, view_models.overview
 
     def delays() -> dict[str, str]:
-        return {node.name: node.delay for node in rows(proxies, "nodes")}
+        return {name: row.delay for name, row in panel_nodes(proxies, "节点选择").items()}
 
     qtbot.waitUntil(lambda: prop(overview, "nodeDelay") == "68 ms")
-    qtbot.waitUntil(lambda: prop(proxies, "currentGroup") == "节点选择" and bool(delays()))
+    proxies.toggleRegion("节点选择", "SG")
+    qtbot.waitUntil(lambda: "新加坡 02" in delays())
     view_models.settings.setDelayTest("tcp")
     assert prop(overview, "nodeDelay") == ""  # nothing measured over TCP yet
     assert set(delays().values()) == {"—"}
 
-    proxies.testCurrentGroup()
+    proxies.testPanel()
     assert prop(proxies, "testing")
     qtbot.waitUntil(lambda: not prop(proxies, "testing"))
     measured = delays()
     assert measured["香港 01"].endswith(" ms")
     assert measured["新加坡 02"] == "超时"
     assert measured["香港 02"] == "—"  # Hysteria2: no TCP server
-    assert measured["自动选择"] == "—"  # a group shows its node, 香港 02 here
     qtbot.waitUntil(lambda: prop(overview, "nodeDelay") == measured["香港 01"])
 
     view_models.settings.setDelayTest("http")
@@ -425,7 +435,7 @@ def test_unreachable_service_is_reported(qtbot: QtBot, tmp_path: Path) -> None:
     try:
         qtbot.waitUntil(lambda: prop(built.overview, "statusDetail") == "未能连接到服务")
         qtbot.waitUntil(lambda: prop(built.shell, "serviceText") == "服务不可用")
-        assert not prop(built.profiles, "hasActive")
+        assert prop(built.profiles, "activeName") == ""
         assert prop(built.profiles, "summary") == "0 份订阅"
     finally:
         built.shutdown()
@@ -447,11 +457,9 @@ def test_profiles_page_lists_the_samples(qtbot: QtBot, view_models: ViewModels) 
     assert (c.usage, c.expiry, c.refreshLabel) == ("—", "—", "重新读取")
     assert not c.hasQuota
 
-    # The overview's profile group and the sidebar read the active profile.
+    # The active profile: the home's server panel names it, its usage card shows the usage.
     assert prop(profiles, "activeName") == "示例订阅 A"
-    assert prop(profiles, "activeDetail") == "sub.example.com · 2 小时前更新"
     assert prop(profiles, "activeUsage") == "38.2 / 200 GB"
-    assert prop(profiles, "activeExpiry") == "2026-12-31 到期"
 
 
 def test_switching_profiles_reloads_the_tunnel(qtbot: QtBot, view_models: ViewModels) -> None:
@@ -461,7 +469,6 @@ def test_switching_profiles_reloads_the_tunnel(qtbot: QtBot, view_models: ViewMo
     with qtbot.waitSignals([profiles.applied, profiles.routingRequested]):
         profiles.useRules("sample-b")
     assert prop(profiles, "activeName") == "示例订阅 B"
-    assert prop(view_models.routing, "usingLabel") != ""
     assert [row.active for row in rows(profiles)] == [False, True, False]
     assert host.reloads == 1
 
@@ -469,10 +476,8 @@ def test_switching_profiles_reloads_the_tunnel(qtbot: QtBot, view_models: ViewMo
     assert isinstance(fetcher, SimulatedFetcher)
     fetcher.body = SAMPLE_CONFIG.replace("MATCH,节点选择", "MATCH,DIRECT").encode()
     profiles.updateProfile("sample-b")
-    assert prop(profiles, "activeUpdating")
     assert rows(profiles)[1].updated == "正在更新"
-    qtbot.waitUntil(lambda: not prop(profiles, "activeUpdating"))
-    assert rows(profiles)[1].updated == "刚刚"
+    qtbot.waitUntil(lambda: rows(profiles)[1].updated == "刚刚")
     assert host.reloads == 2
 
 
@@ -603,7 +608,6 @@ def test_editing_the_global_override_reloads(qtbot: QtBot, view_models: ViewMode
 
     with qtbot.waitSignals([profiles.overrideSaved, profiles.applied]):
         profiles.saveOverride("mode: global\n")
-    assert prop(profiles, "hasGlobalOverride")
     assert prop(profiles, "globalOverrideDetail") == "两种分流方式都生效 · 已设置"
     assert host.reloads == 1
     assert host.config is not None
@@ -630,6 +634,4 @@ def test_a_failed_update_is_a_warning_of_its_own(qtbot: QtBot, view_models: View
     profiles.updateProfile("sample-a")
     qtbot.waitUntil(lambda: rows(profiles)[0].warning == "更新失败")
     assert rows(profiles)[0].updated == "更新失败"
-    assert prop(profiles, "activeDetail") == "sub.example.com"
-    assert prop(profiles, "activeWarning") == "更新失败"
     assert rows(profiles)[1].warning == ""

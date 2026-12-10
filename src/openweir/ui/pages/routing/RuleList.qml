@@ -172,7 +172,7 @@ Group {
                     visible: text !== ""
                     text: ruleList.rules.fallbackWarning
                     role: Theme.type.caption
-                    color: Theme.warning
+                    color: Theme.warningText
                     elide: Text.ElideRight
                 }
             }
@@ -341,7 +341,7 @@ Group {
                     visible: text !== ""
                     text: ruleRow.warning
                     role: Theme.type.caption
-                    color: Theme.warning
+                    color: Theme.warningText
                     elide: Text.ElideRight
                 }
             }

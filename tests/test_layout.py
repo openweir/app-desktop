@@ -1,7 +1,7 @@
 """The smallest window with long names (DESIGN.md "长名称", "页面标题栏", "表格"): only the names
 give up room; titles, buttons, links, values, notes and table columns keep theirs, and nothing
-runs past its row. Checked with the Windows title band, which leaves the header the least
-room, in both languages. Then the components that carry the rest of the rules: a dropdown shows
+runs past its row. Checked with the Windows title row, which leaves the pages the least
+height, in both languages. Then the components that carry the rest of the rules: a dropdown shows
 ten items and scrolls the rest, and the segmented selection slides.
 
 A row item without Layout.fillWidth keeps its preferred width (Qt Quick Layouts give it a fixed
@@ -13,7 +13,6 @@ from collections.abc import Iterator
 
 import pytest
 from PySide6.QtCore import QPointF, QRectF, Qt, QUrl
-from PySide6.QtGui import QFontMetricsF
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
@@ -26,19 +25,25 @@ from tests.support.i18n import ui_language
 from tests.support.simulated import LONG_GROUP, LONG_PROFILES, SimulatedFetcher
 from tests.support.window import Loaded, find, find_all, kind
 
+# The rail's pages, and after a slash the tab a page shows, with the item that has the header.
 PAGES = {
-    "overview": "OverviewPage",
-    "proxies": "ProxiesPage",
+    "home": "HomePage",
     "profiles": "ProfilesPage",
     "routing": "RoutingPage",
-    "connections": "ConnectionsPage",
-    "logs": "LogsPage",
-    "settings": "SettingsPage",
+    "activity/connections": "ConnectionsPage",
+    "activity/logs": "LogsPage",
+    "settings/general": "SettingsPage",
+    "settings/connection": "SettingsPage",
+    "settings/advanced": "SettingsPage",
 }
-TITLE_ROOM = 280  # what the title and the status keep beside the header's controls
-# The pages whose filters move under the header rule to keep TITLE_ROOM; buttons stay in the
+# The pages whose tabs the property `tab` switches.
+TABBED = {"activity": "ActivityPage", "settings": "SettingsPage"}
+TITLE_ROOM = 200  # what the title and the status keep beside the header's controls
+# The pages whose filters move under the header to keep TITLE_ROOM; buttons stay in the
 # header whatever room they leave (DESIGN.md "页面标题栏").
-FILTERED = {"proxies", "connections", "logs"}
+FILTERED = {"activity/connections", "activity/logs"}
+# The home has no page header: its state is on the map (DESIGN.md "首页").
+UNTITLED = {"home"}
 
 
 @pytest.fixture
@@ -48,8 +53,8 @@ def long_names() -> bool:
 
 @pytest.fixture(autouse=True)
 def windows_band(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The Windows title band, whatever system the tests run on: its caption buttons leave
-    the page header 114px less."""
+    """The Windows title row above the rail and the pages, whatever system the tests run on:
+    it leaves the pages 48px less height."""
     monkeypatch.setattr("openweir.viewmodels.desktop.titlebar_style", lambda _: WINDOWS)
 
 
@@ -62,7 +67,7 @@ def smallest(qtbot: QtBot, loaded: Loaded) -> None:
     models = loaded.view_models
     qtbot.waitUntil(lambda: models.overview.property("connected"))
     models.proxies.refresh()
-    qtbot.waitUntil(lambda: models.proxies.property("currentGroup") != "")
+    qtbot.waitUntil(lambda: models.proxies.property("servers").rows != [])
 
 
 def route(qtbot: QtBot, loaded: Loaded, mode: str) -> None:
@@ -76,10 +81,14 @@ def route(qtbot: QtBot, loaded: Loaded, mode: str) -> None:
 
 
 def show(qtbot: QtBot, loaded: Loaded, page: str) -> QQuickItem:
-    loaded.view_models.shell.setPage(page)
-    qtbot.waitUntil(
-        lambda: find(loaded.window.contentItem(), lambda i: kind(i) == PAGES[page]) is not None
-    )
+    """Open ``page`` on the tab after its slash."""
+    content = loaded.window.contentItem()
+    name, _, tab = page.partition("/")
+    loaded.view_models.shell.setPage(name)
+    if tab:
+        qtbot.waitUntil(lambda: find(content, lambda i: kind(i) == TABBED[name]) is not None)
+        loaded.item(lambda i: kind(i) == TABBED[name]).setProperty("tab", tab)
+    qtbot.waitUntil(lambda: find(content, lambda i: kind(i) == PAGES[page]) is not None)
     qtbot.wait(200)
     return loaded.item(lambda i: kind(i) == PAGES[page])
 
@@ -172,49 +181,63 @@ def test_only_names_give_way_in_the_smallest_window(qtbot: QtBot, loaded: Loaded
         for page in PAGES:
             content = show(qtbot, loaded, page)
             faults += [f"{mode}/{page}: {fault}" for fault in runs_past(content)]
-            faults += [
-                f"{mode}/{page}: {fault}" for fault in header_faults(content, room=page in FILTERED)
-            ]
+            if page not in UNTITLED:
+                faults += [
+                    f"{mode}/{page}: {fault}"
+                    for fault in header_faults(content, room=page in FILTERED)
+                ]
     assert faults == []
 
     # The checks find a row that has less room than its items need.
     loaded.window.setMinimumWidth(480)
     loaded.window.setWidth(480)
     qtbot.wait(100)
-    assert runs_past(show(qtbot, loaded, "profiles")) != []
+    assert runs_past(show(qtbot, loaded, "activity/logs")) != []
 
 
-@pytest.mark.parametrize(
-    ("loaded", "in_header"),
-    # "Proxies", the sort order and "Test latency" would leave the title and status 229px.
-    [("en", False), ("zh", True)],
-    indirect=["loaded"],
-)
-def test_the_sort_order_moves_under_the_header_rule_without_room(
-    qtbot: QtBot, loaded: Loaded, in_header: bool
+@pytest.mark.parametrize("tab", ["connections", "logs"])
+@pytest.mark.parametrize("loaded", ["en", "zh"], indirect=True)
+def test_the_filters_move_under_the_header_without_room(
+    qtbot: QtBot, loaded: Loaded, tab: str
 ) -> None:
+    """In the smallest window the search and the filter, beside the header's buttons and
+    tabs, would leave the title and the status less than their room."""
     smallest(qtbot, loaded)
-    page = show(qtbot, loaded, "proxies")
-    header = loaded.item(lambda i: kind(i) == "PageHeader")
-    sort = loaded.item(lambda i: kind(i) == "SegmentedControl")
-    assert (find(header, lambda i: i is sort) is not None) == in_header
+    page = show(qtbot, loaded, f"activity/{tab}")
+    header = find(page, lambda i: kind(i) == "PageHeader")
+    search = find(page, lambda i: kind(i) == "SearchField")
+    assert header is not None
+    assert search is not None
     assert header_faults(page) == []
-    if not in_header:  # left-aligned, 20px from the rule and from the boxes below
-        assert scene(sort).top() == scene(header).bottom() + 20
-        assert scene(sort).left() == scene(header).left()
-        groups_label = loaded.item(
-            lambda i: kind(i) == "SectionLabel" and i.property("text") == "Proxy groups"
-        )
-        assert scene(groups_label).top() == scene(sort).bottom() + 20
-    # The nodes' box still ends at the page's bottom margin.
-    _, nodes = find_all(page, lambda i: kind(i) == "QQuickListView")
-    bottom = page.mapToScene(QPointF(0, page.height())).y() - 40 - 1  # inside the border
-    assert scene(nodes).bottom() == pytest.approx(bottom)
+    view = find(page, lambda i: kind(i) == "QQuickListView")
+    assert view is not None
+    box = view.parentItem()
+    bottom = page.mapToScene(QPointF(0, page.height())).y() - 20  # page-bottom
+    # The table or the log still ends at the page's bottom margin.
+    assert scene(box).bottom() == pytest.approx(bottom)
+    if page.property("filtersInHeader"):
+        # Chinese has the room: they stay in the header.
+        assert find(header, lambda i: i is search) is not None
+        assert loaded.view_models.shell.property("currentPage") == "activity"
+        return
+    # Left-aligned in a row of their own, under the header, then what follows: the live
+    # rates over the connections, or the log.
+    assert find(header, lambda i: i is search) is None
+    spacing = header.parentItem().property("spacing")
+    assert scene(search).top() == scene(header).bottom() + spacing
+    assert scene(search).left() == scene(header).left()
+    following = [
+        item
+        for item in header.parentItem().childItems()
+        if item.isVisible() and scene(item).top() > scene(search).top() and item is not search
+    ]
+    first = min(following, key=lambda item: scene(item).top())
+    assert scene(first).top() == scene(search).bottom() + spacing
 
-    # A wider window has room for it in the header.
-    loaded.window.setWidth(1280)
+    # A wider window has room for them in the header.
+    loaded.window.setWidth(1440)
     qtbot.wait(100)
-    assert find(header, lambda i: i is sort) is not None
+    assert find(header, lambda i: i is search) is not None
     assert header_faults(page) == []
 
 
@@ -247,37 +270,6 @@ def table(root: QQuickItem, titles: list[str]) -> tuple[QQuickItem, list[QQuickI
 def test_table_columns_line_up_with_their_titles(qtbot: QtBot, loaded: Loaded) -> None:
     smallest(qtbot, loaded)
 
-    # The nodes from my plan's node pool, with their sources.
-    route(qtbot, loaded, "plan")
-    page = show(qtbot, loaded, "proxies")
-    qtbot.waitUntil(lambda: loaded.view_models.proxies.property("showSource"))
-    head, rows = table(page, ["Name", "Source", "Type", "Latency"])
-    assert any(
-        find(row, lambda i: kind(i) == "UiText" and i.property("truncated")) for row in rows
-    ), "no name long enough to try the columns"
-    assert all(columns(row) == columns(head) for row in rows)
-    # Their side padding is row-single's 16px, inside the box's 1px border.
-    box = head.parentItem().parentItem()
-    first, last = shown(head)[0], shown(head)[-1]
-    assert scene(first).left() == scene(box).left() + 1 + 16
-    assert scene(last).right() == scene(box).right() - 1 - 16
-
-    # The subscriptions; English's common values fit (DESIGN.md "英文文案").
-    page = show(qtbot, loaded, "profiles")
-    head, rows = table(page, ["Name", "Usage", "Expires", "Updated"])
-    # The last column is the more button, under a spacer as wide as its row's margin.
-    assert all(columns(row)[:-1] == columns(head)[:-1] for row in rows)
-    more = scene(shown(head)[-1]).right() + 4
-    assert all(scene(shown(row)[-1]).right() == more for row in rows)
-    expiry, updated = shown(rows[0])[2:4]
-    assert (
-        QFontMetricsF(expiry.property("font")).horizontalAdvance("Dec 31, 2026") <= expiry.width()
-    )
-    assert (
-        QFontMetricsF(updated.property("font")).horizontalAdvance("45 minutes ago")
-        <= updated.width()
-    )
-
     # A profile's own rules: the targets under their title, the long group's too.
     route(qtbot, loaded, "profile")
     page = show(qtbot, loaded, "routing")
@@ -289,7 +281,7 @@ def test_table_columns_line_up_with_their_titles(qtbot: QtBot, loaded: Loaded) -
 @pytest.mark.parametrize("loaded", ["en"], indirect=True)
 def test_log_lines_keep_their_time_and_level_columns(qtbot: QtBot, loaded: Loaded) -> None:
     smallest(qtbot, loaded)
-    page = show(qtbot, loaded, "logs")
+    page = show(qtbot, loaded, "activity/logs")
     qtbot.waitUntil(lambda: loaded.view_models.logs.property("count") > 0)
     qtbot.wait(200)
     lines = [
@@ -304,45 +296,39 @@ def test_log_lines_keep_their_time_and_level_columns(qtbot: QtBot, loaded: Loade
 
 
 @pytest.mark.parametrize("loaded", ["en", "zh"], indirect=True)
-def test_overview_rows_take_room_only_from_names(
+def test_a_failed_update_takes_room_only_from_the_name(
     qtbot: QtBot, loaded: Loaded, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The subscription whose update failed: its badges stay whole beside the long name,
+    which gives way, and its menu button stays in the row."""
+
     async def fail(self: SimulatedFetcher, url: str) -> None:
         raise ProfileError("download_failed", "HTTP 503")
 
     monkeypatch.setattr(SimulatedFetcher, "fetch", fail)
-    smallest(qtbot, loaded)
+    # Narrower than the window can be, so that the long name has to give way.
+    loaded.window.setMinimumWidth(640)
+    loaded.window.setWidth(640)
+    qtbot.wait(100)
     models = loaded.view_models
-    route(qtbot, loaded, "profile")  # the link to my plan shows
     models.profiles.updateProfile("sample-a")
     qtbot.waitUntil(lambda: models.profiles.property("hasError"))
-    page = show(qtbot, loaded, "overview")
+    page = show(qtbot, loaded, "profiles")
 
-    # 当前使用: the label and the link keep their widths; the button with the name shrinks.
-    link = loaded.item(
-        lambda i: (
-            kind(i) == "LinkButton"
-            and i.property("text") in ("改用我的方案", "Use my plan instead")
-        )
-    )
-    name_label, middle, button = shown(link.parentItem())
-    assert middle is link
-    assert whole(name_label)
-    assert whole(link)
-    assert link.property("contentItem").property("font").pixelSize() == 13  # link: body-sm
-    assert button.width() < button.implicitWidth()
-    assert scene(button).left() == scene(link).right() + 12
-
-    # The subscription whose update failed: the warning and the usage stay whole.
-    name = loaded.item(
-        lambda i: kind(i) == "AccessibleText" and i.property("text") == LONG_PROFILES[0]
-    )
-    row = name.parentItem()
-    warning, usage = shown(row)[1], shown(row)[-1]
-    assert warning.property("text").strip(" ·") in ("更新失败", "Update failed")
-    assert whole(warning)
-    assert whole(usage)
-    assert scene(usage).right() <= scene(row).right()
+    row = loaded.item(lambda i: kind(i) == "ProfileRow" and i.property("name") == LONG_PROFILES[0])
+    name = find(row, lambda i: kind(i) == "UiText" and i.property("text") == LONG_PROFILES[0])
+    assert name is not None
+    badges = {b.property("text"): b for b in find_all(row, lambda i: kind(i) == "Badge")}
+    assert set(badges) in ({"使用中", "更新失败"}, {"In use", "Update failed"})
+    assert name.property("truncated")
+    for badge in badges.values():
+        assert whole(badge)
+        (label,) = find_all(badge, lambda i: kind(i) == "UiText")
+        assert not label.property("truncated")
+    assert scene(name).right() <= min(scene(b).left() for b in badges.values())
+    more = find(row, lambda i: kind(i) == "IconButton")
+    assert more is not None
+    assert scene(more).right() <= scene(row).right()
     assert runs_past(page) == []
 
 
@@ -403,8 +389,8 @@ def test_a_dropdown_shows_ten_items_and_scrolls_the_rest(
     qtbot: QtBot, components: QQuickWindow
 ) -> None:
     items = open_list(qtbot, components, "long")
-    # Ten 32px items with the separator line among them (4px, 1px, 4px).
-    assert items.height() == 10 * 32 + 4 + 1 + 4
+    # Ten 24px items with the separator line among them (4px, 1px, 4px).
+    assert items.height() == 10 * 24 + 4 + 1 + 4
     assert items.property("contentHeight") > items.height()
     assert items.property("interactive")
 
@@ -425,7 +411,7 @@ def test_a_dropdown_shows_ten_items_and_scrolls_the_rest(
 
     # A short one is as tall as its items.
     items = open_list(qtbot, components, "short")
-    assert items.height() == 5 * 32
+    assert items.height() == 5 * 24
     assert not items.property("interactive")
 
 

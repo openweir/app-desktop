@@ -11,10 +11,12 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QAccessible, QGuiApplication, QKeyEvent, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 from pytestqt.qtbot import QtBot
 
 from openweir.viewmodels.composition import ViewModels
+
+FRAME_TIMEOUT_MS = 5000
 
 
 def find(item: QQuickItem, test: Callable[[QQuickItem], bool]) -> QQuickItem | None:
@@ -52,13 +54,11 @@ def kind(item: QQuickItem) -> str:
 
 PAGES = frozenset(
     {
-        "OverviewPage",
-        "ProxiesPage",
+        "HomePage",
         "ProfilesPage",
         "RoutingPage",
-        "ConnectionsPage",
-        "LogsPage",
-        "AccountPage",
+        "ActivityPage",
+        "AccountsPage",
         "SettingsPage",
     }
 )
@@ -188,6 +188,26 @@ class Loaded:
         found = find(self.window.contentItem(), test)
         assert found is not None
         return found
+
+    def show_settings(self, tab: str = "general") -> QQuickItem:
+        """Open the settings page on its tab ``tab`` (general, connection or advanced), whose
+        groups alone show, and return the page once the window has laid them out."""
+        self.view_models.shell.setPage("settings")
+        page = self.item(lambda i: kind(i) == "SettingsPage")
+        page.setProperty("tab", tab)
+        self.next_frame()
+        return page
+
+    def next_frame(self) -> None:
+        """Wait for the window's next frame. Qt Quick lays out what changed, such as rows
+        that just showed, only as it prepares a frame; until then they keep the places they
+        had while hidden, where a click lands on whatever lies there now."""
+        if not self.window.isVisible():
+            return
+        assert QTest.qWaitForWindowExposed(self.window, FRAME_TIMEOUT_MS)
+        frame = QSignalSpy(self.window.afterAnimating)
+        self.window.update()
+        assert frame.wait(FRAME_TIMEOUT_MS)
 
     def overlay_items(self, test: Callable[[QQuickItem], bool]) -> list[QQuickItem]:
         """Items in the window's overlays, such as an open menu or dialog."""

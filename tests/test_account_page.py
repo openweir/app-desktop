@@ -1,8 +1,10 @@
-"""The 账户 page (DESIGN.md "账户页"; docs/accounts.md §6, §7.1, §7.4): one provider account's
-subscriptions, wallet, plans and orders, read-only but for auto-renew, with the user center's
-pages behind external-link buttons; its states; the sidebar that lists it while there is an
-account; and signing out from it. A stand-in for api-edge on 127.0.0.1 answers, and the
-browser is a list of the pages it was asked to open: nothing reaches a real provider."""
+"""The 账号 page (DESIGN.md "账号页"; docs/accounts.md §6, §7.1, §7.4): a section for each
+provider account, read-only but for auto-renew, with its subscriptions and their menus, the
+user center's pages behind external-link buttons and nothing sold in the app; its states;
+the rail, which always lists it; and signing out from it, after which the page is the sign-in
+steps. A stand-in for api-edge on 127.0.0.1 answers, and the browser is a list of the pages it
+was asked to open: nothing reaches a real provider. The sign-in steps themselves are tested
+in test_provider_sign_in_dialog.py."""
 
 from __future__ import annotations
 
@@ -22,9 +24,10 @@ from pytestqt.qtbot import QtBot
 from openweir.app import load_ui
 from openweir.models import format as fmt
 from openweir.models.credentials import KeyringCredentials
-from openweir.models.provider import Currency, Session
+from openweir.models.provider import Session
 from openweir.models.store import ProfileStore
 from openweir.viewmodels import account as account_module
+from openweir.viewmodels.account import AccountRow
 from openweir.viewmodels.composition import ViewModels, compose
 from tests.support.i18n import ui_language
 from tests.support.provider_server import EMAIL, PASSWORD, FakeProvider
@@ -43,6 +46,9 @@ Role = QAccessible.Role
 WAIT = 20_000
 # What an external-link button's name ends in (DESIGN.md "外链按钮").
 BROWSER = "（在浏览器中打开）"  # noqa: RUF001
+# The paths the app would read the wallet, the plans on sale and the orders from.
+SOLD = ("/api/v1/app/billing/wallet", "/api/v1/app/billing/plans", "/api/v1/app/billing/orders")
+GROUP_COLUMN_MIN = 400  # Theme.groupColumnMin (DESIGN.md "分组")
 
 
 def prop(view_model: QObject, name: str) -> Any:
@@ -72,18 +78,8 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return pages
 
 
-@pytest.fixture
-def window(
-    request: pytest.FixtureRequest, qtbot: QtBot, tmp_path: Path, provider: FakeProvider
-) -> Iterator[Loaded]:
-    """The main window, signed in to ``provider`` as the sign-in dialog would have left it
-    (scripts/preview.py --provider), in Chinese or the language given by indirect
-    parametrization. The window runs by the real clock, the provider's data around it."""
-    store = ProfileStore(tmp_path)
-    now = time.time()
-    seed_profiles(store, now)
-    seed_provider(store, provider, KeyringCredentials(), now)
-    with ui_language(getattr(request, "param", "zh")):
+def loading(tmp_path: Path, store: ProfileStore, language: str) -> Iterator[Loaded]:
+    with ui_language(language):
         view_models = compose(
             SimulatedHost(), store, SimulatedFetcher(), updater=offline_updater(tmp_path)
         )
@@ -103,29 +99,61 @@ def window(
             del engine
 
 
+@pytest.fixture
+def window(
+    request: pytest.FixtureRequest, qtbot: QtBot, tmp_path: Path, provider: FakeProvider
+) -> Iterator[Loaded]:
+    """The main window, signed in to ``provider`` as the sign-in steps would have left it
+    (scripts/preview.py --provider), in Chinese or the language given by indirect
+    parametrization. The window runs by the real clock, the provider's data around it."""
+    store = ProfileStore(tmp_path)
+    now = time.time()
+    seed_profiles(store, now)
+    seed_provider(store, provider, KeyringCredentials(), now)
+    yield from loading(tmp_path, store, getattr(request, "param", "zh"))
+
+
+@pytest.fixture
+def signed_out(qtbot: QtBot, tmp_path: Path) -> Iterator[Loaded]:
+    """The main window with subscriptions but no provider account."""
+    store = ProfileStore(tmp_path)
+    seed_profiles(store, time.time())
+    yield from loading(tmp_path, store, "zh")
+
+
 def listed(view_models: ViewModels) -> list[str]:
     return [row.page for row in prop(view_models.shell, "pages").rows]
 
 
+def sections(view_models: ViewModels) -> list[AccountRow]:
+    return list(prop(view_models.account, "accounts").rows)
+
+
+def section(view_models: ViewModels, index: int = 0) -> AccountRow:
+    return sections(view_models)[index]
+
+
+def subscriptions(view_models: ViewModels, provider_id: str) -> list[Any]:
+    """The ProfileRow items the 账号 page lists under an account."""
+    return list(view_models.profiles.providerRows(provider_id).rows)
+
+
 def ready(view_models: ViewModels) -> bool:
-    """The account synced, its site read, and the wallet, plans and orders in."""
-    account = view_models.account
-    return (
-        prop(account, "subscriptionCount") == 2
-        and prop(account, "walletBalance").startswith("¥")
-        and prop(account, "plansNote") == ""
-        and prop(account, "ordersNote") == ""
-    )
+    """The account synced: its section, with its two subscriptions, as the account says."""
+    shown = sections(view_models)
+    if len(shown) != 1 or not shown[0].hasSubscriptions:
+        return False
+    rows = subscriptions(view_models, shown[0].providerId)
+    return len(rows) == 2 and all(row.providerName for row in rows)
 
 
 def show(qtbot: QtBot, loaded: Loaded) -> QQuickItem:
-    """Open the account page from the sidebar once it lists it, and wait for its data."""
+    """Open the 账号 page, and wait for the account's data."""
     view_models = loaded.view_models
-    qtbot.waitUntil(lambda: "account" in listed(view_models), timeout=WAIT)
-    view_models.shell.setPage("account")
+    view_models.shell.setPage("accounts")
     qtbot.waitUntil(lambda: ready(view_models), timeout=WAIT)
     qtbot.wait(50)
-    return loaded.item(lambda i: kind(i) == "AccountPage")
+    return loaded.item(lambda i: kind(i) == "AccountsPage")
 
 
 def button(page: QQuickItem, text: str, index: int = 0) -> QQuickItem:
@@ -137,9 +165,9 @@ def button(page: QQuickItem, text: str, index: int = 0) -> QQuickItem:
     return found[index]
 
 
-def more_button(page: QQuickItem) -> QQuickItem:
-    found = find(page, lambda i: i.property("accessibleName") == "账户的更多操作")
-    assert found is not None
+def more_button(page: QQuickItem, name: str = "示例服务商") -> QQuickItem:
+    found = find(page, lambda i: i.property("accessibleName") == f"{name} 的更多操作")
+    assert found is not None, name
     return found
 
 
@@ -150,20 +178,33 @@ def press(qtbot: QtBot, loaded: Loaded, control: QQuickItem) -> None:
     loaded.key(qtbot, Qt.Key.Key_Space)
 
 
+def menu(loaded: Loaded) -> list[tuple[str, bool]]:
+    """The open menu's visible items: their text, and whether a separator comes before them."""
+    return [
+        (i.property("text"), i.property("separatorBefore"))
+        for i in loaded.overlay_items(lambda i: kind(i) == "AppMenuItem")
+    ]
+
+
 def pick(qtbot: QtBot, loaded: Loaded, text: str) -> None:
     """Reach an item of the open menu with the arrows, and run it."""
-    qtbot.waitUntil(
-        lambda: any(
-            i.isVisible() for i in loaded.overlay_items(lambda i: kind(i) == "AppMenuItem")
-        ),
-        timeout=WAIT,
-    )
-    for _ in range(8):
+    qtbot.waitUntil(lambda: menu(loaded) != [], timeout=WAIT)
+    for _ in range(16):
         loaded.key(qtbot, Qt.Key.Key_Down, wait=10)
         if loaded.focused_text() == text:
             loaded.key(qtbot, Qt.Key.Key_Return)
             return
     raise AssertionError(f"the keyboard could not reach {text!r}")
+
+
+def steps(page: QQuickItem) -> QQuickItem:
+    found = find_all(page, lambda i: kind(i) == "ProviderSignInSteps")
+    assert len(found) == 1
+    return found[0]
+
+
+def steps_shown(page: QQuickItem) -> bool:
+    return find(page, lambda i: kind(i) == "ProviderSignInSteps") is not None
 
 
 def seconds(value: str) -> float:
@@ -175,22 +216,12 @@ def call(view_models: ViewModels, coroutine: Any) -> Any:
     return view_models.runner.submit(coroutine).result(timeout=20)
 
 
-# -- money -----------------------------------------------------------------------------------
-def test_money_takes_the_sites_currency() -> None:
-    cny = Currency("CNY", "¥", 2)
-    assert fmt.money(1500, "CNY", cny) == "¥15.00"
-    assert fmt.money(150_000_00, "CNY", cny) == "¥150,000.00"  # grouped by thousands
-    assert fmt.money(-5, "CNY", cny) == "-¥0.05"
-    # Another currency than the provider's, or one the site has not told yet: by its code.
-    assert fmt.money(1500, "USD", cny) == "USD 15.00"
-    assert fmt.money(1500, "CNY", None) == "CNY 15.00"
-    # The site's decimal places, whatever they are.
-    assert fmt.money(1500, "JPY", Currency("JPY", "¥", 0)) == "¥1,500"
-    assert fmt.money(1500, "KWD", Currency("KWD", "KD", 3)) == "KD1.500"
+def sold(provider: FakeProvider) -> list[str]:
+    return [r.path for r in provider.requests if r.path in SOLD]
 
 
-# -- the sidebar ---------------------------------------------------------------------------------
-def test_the_sidebar_lists_the_page_while_there_is_an_account(qtbot: QtBot, tmp_path: Path) -> None:
+# -- the rail ------------------------------------------------------------------------------------
+def test_the_rail_always_lists_the_page(qtbot: QtBot, tmp_path: Path) -> None:
     store = ProfileStore(tmp_path)
     seed_profiles(store, time.time())
     view_models = compose(SimulatedHost(), store, SimulatedFetcher())
@@ -198,152 +229,135 @@ def test_the_sidebar_lists_the_page_while_there_is_an_account(qtbot: QtBot, tmp_
     try:
         view_models.start()
         qtbot.wait(200)
-        assert "account" not in listed(view_models)
-        shell.setPage("account")  # a stale link
-        assert prop(shell, "currentPage") == "overview"
-
-        # Before 设置, while an account is here.
-        shell.has_accounts(True)
-        assert listed(view_models)[-2:] == ["account", "settings"]
-        shell.setPage("account")
-        assert prop(shell, "currentPage") == "account"
-        assert prop(shell, "pageIndex") == 6
-
-        # The last one goes under the page: the subscriptions page, whose 添加 signs in.
-        with qtbot.waitSignal(shell.leavingPage) as leaving:
-            shell.has_accounts(False)
-        assert leaving.args == ["profiles"]
-        assert prop(shell, "currentPage") == "profiles"
-        assert "account" not in listed(view_models)
-
-        # Elsewhere, the page stays where it is.
-        shell.has_accounts(True)
-        shell.setPage("logs")
-        shell.has_accounts(False)
-        assert prop(shell, "currentPage") == "logs"
+        # Right above 订阅, with no account: it is where signing in happens.
+        assert listed(view_models) == [
+            "home",
+            "routing",
+            "activity",
+            "accounts",
+            "profiles",
+            "settings",
+        ]
+        assert not prop(view_models.account, "hasAccounts")
+        shell.setPage("accounts")
+        assert prop(shell, "currentPage") == "accounts"
+        assert prop(shell, "pageIndex") == 3
     finally:
         view_models.shutdown()
 
 
 # -- what the page shows -----------------------------------------------------------------------
+@pytest.mark.usefixtures("screen_reader")
+def test_without_an_account_the_page_is_the_sign_in_steps(qtbot: QtBot, signed_out: Loaded) -> None:
+    view_models = signed_out.view_models
+    view_models.shell.setPage("accounts")
+    qtbot.waitUntil(lambda: prop(view_models.account, "loaded"), timeout=WAIT)
+    page = signed_out.item(lambda i: kind(i) == "AccountsPage")
+    qtbot.waitUntil(lambda: steps_shown(page), timeout=WAIT)
+    assert sections(view_models) == []
+    heading = find(
+        page, lambda i: accessible(i).role == Role.Heading and i.property("text") == "登录服务商"
+    )
+    assert heading is not None
+    field = find(page, lambda i: kind(i) == "AppTextField")
+    assert field is not None
+    assert accessible(field).name == "服务商地址"
+    # The steps are all the page has: nothing to put them away with, nothing to add.
+    assert find(page, lambda i: i.property("text") in ("取消", "添加服务商")) is None
+    assert not prop(view_models.provider_sign_in, "active")
+    assert signed_out.warnings == []
+
+
+@pytest.mark.usefixtures("screen_reader")
 def test_the_page_shows_the_account(qtbot: QtBot, window: Loaded, provider: FakeProvider) -> None:
     view_models = window.view_models
-    account = view_models.account
     page = show(qtbot, window)
     labels = [row.label for row in prop(view_models.shell, "pages").rows]
-    assert labels[-2:] == ["账户", "设置"]
-    assert (prop(account, "status"), prop(account, "statusTone")) == (
-        "user@example.com · 示例服务商",
+    assert labels[2:5] == ["活动", "账号", "订阅"]
+
+    # The site, and the account under it.
+    shown = section(view_models)
+    assert (shown.siteName, shown.status, shown.statusTone) == (
+        "示例服务商",
+        "user@example.com",
         "",
     )
-    assert not prop(account, "multiple")
+    heading = find(
+        page, lambda i: accessible(i).role == Role.Heading and i.property("text") == "示例服务商"
+    )
+    assert heading is not None
 
     # 当前订阅: nothing of the account is in use, so the one with the most left.
-    assert prop(account, "currentName") == "专业版"
-    assert (prop(account, "currentStatus"), prop(account, "currentTone")) == ("有效", "")
-    assert prop(account, "currentUsage") == "10.0 / 100 GB"
-    assert prop(account, "currentHasQuota")
-    assert prop(account, "currentUsedFraction") == pytest.approx(0.1)
-    assert prop(account, "currentDevices") == "2 / 3 台在线"
-    assert prop(account, "currentExpiry") == fmt.date(
-        seconds(provider.subscriptions[7]["expireAt"])
-    )
-    assert prop(account, "currentReset") not in ("", "—")
-    assert not prop(account, "autoRenew")
-    assert prop(account, "canSetAutoRenew")
+    assert shown.currentName == "专业版"
+    assert (shown.currentStatus, shown.currentTone) == ("有效", "")
+    assert shown.currentUsage == "10.0 / 100 GB"
+    assert shown.currentHasQuota
+    assert shown.currentUsedFraction == pytest.approx(0.1)
+    assert shown.currentDevices == "2 / 3 台在线"
+    assert shown.currentExpiry == fmt.date(seconds(provider.subscriptions[7]["expireAt"]))
+    assert shown.currentReset not in ("", "—")
+    assert not shown.autoRenew
+    assert shown.canSetAutoRenew
+    for value in ("专业版", "10.0 / 100 GB", "2 / 3 台在线"):
+        assert find(page, lambda i, value=value: i.property("text") == value) is not None, value
 
-    # 此账户的订阅: the expired one is renewed in the browser, the other can be used.
-    rows = [
-        (r.name, r.status, r.tone, r.inUse, r.action) for r in prop(account, "subscriptions").rows
-    ]
-    assert rows == [
-        ("专业版", "有效", "", False, "use"),
-        ("基础版", "已到期", "warning", False, "renew"),
-    ]
+    # 此账户的订阅: the subscriptions' rows, as on the subscriptions page before; the one that
+    # ran out says so.
     title = "此账户的订阅（2）"  # noqa: RUF001
     assert find(page, lambda i: i.property("text") == title) is not None
-
-    # 钱包, in the site's currency, money in monospace.
-    assert prop(account, "walletBalance") == "¥15.00"
-    assert prop(account, "walletPoints") == "120"
-    assert prop(account, "walletLevel") == "白银 · 优惠 5%"
-    balance = find(page, lambda i: i.property("text") == "¥15.00" and kind(i) == "AccessibleText")
-    label = find(page, lambda i: i.property("text") == "余额")
-    assert balance is not None
-    assert label is not None
-    assert balance.property("font").family() != label.property("font").family()
-
-    # 套餐: the prices per period, and nothing to buy when sold out.
-    plans = [(r.name, r.detail, r.prices, r.soldOut) for r in prop(account, "plans").rows]
-    assert plans == [
-        (
-            "专业版",
-            "每月 100 GB · 3 台设备",
-            [{"amount": "¥15.00", "per": " / 月"}, {"amount": "¥150.00", "per": " / 年"}],
-            False,
-        ),
-        ("流量包 50 GiB", "流量包 · 50.0 GB", [{"amount": "¥5.00", "per": ""}], True),
+    rows = find_all(page, lambda i: kind(i) == "ProfileRow")
+    assert [(r.property("name"), r.property("status")) for r in rows] == [
+        ("专业版", ""),
+        ("基础版", "已到期"),
     ]
-    assert find(page, lambda i: i.property("text") == "已售罄") is not None
-
-    # 订单: the latest, withdrawals left out; the one waiting for payment has 去支付.
-    orders = [
-        (r.title, r.detail, r.amount, r.status, r.pending) for r in prop(account, "orders").rows
-    ]
-    placed = fmt.date(seconds(provider.orders["user-1"][0]["createdAt"]))
-    assert orders == [
-        ("专业版", f"续费 · 月付 · {placed}", "¥15.00", "待支付", True),
-        ("专业版", f"新购 · 月付 · {placed}", "¥15.00", "已完成", False),
-    ]
-    pay = find_all(page, lambda i: kind(i) == "ExternalButton" and i.property("text") == "去支付")
-    assert len(pay) == 1
-    request = provider.requests_for("orders")[-1]
-    assert "pageSize=5" in request.query
+    # Not on the subscriptions page, which lists the others.
+    external = [r.name for r in prop(view_models.profiles, "external").rows]
+    assert "专业版" not in external
+    assert len(external) == 3
     assert window.warnings == []
 
 
-def test_a_paid_order_waiting_for_a_server_never_asks_to_pay(
-    qtbot: QtBot, window: Loaded, provider: FakeProvider
-) -> None:
-    # Paid while the plan's servers were all taken: 已付款待分配, and no 去支付.
-    orders = provider.orders["user-1"]
-    orders[0].update(status="completed", delivery="waiting", deliveryReason="full")
+def test_nothing_is_sold_in_the_app(qtbot: QtBot, window: Loaded, provider: FakeProvider) -> None:
+    # As on the router: no plans, orders or wallet on the page, and neither showing it, its 刷新
+    # nor coming back to the window asks the provider for them. The user center has them.
+    view_models = window.view_models
+    account = view_models.account
     page = show(qtbot, window)
-    account = window.view_models.account
-    rows = prop(account, "orders").rows
-    assert [(r.status, r.pending, r.waiting) for r in rows] == [
-        ("已付款待分配", False, True),
-        ("已完成", False, False),
-    ]
-    assert "有名额时自动开通" in rows[0].detail
-    pay = find_all(page, lambda i: kind(i) == "ExternalButton" and i.property("text") == "去支付")
-    assert not any(button.property("visible") for button in pay)
+    labels = [i.property("text") for i in find_all(page, lambda i: kind(i) == "SectionLabel")]
+    assert labels == ["当前订阅", "此账户的订阅（2）", "账户与安全"]  # noqa: RUF001
+    for text in ("钱包", "余额", "充值", "套餐", "选购", "订单", "去支付"):
+        assert find(page, lambda i, text=text: i.property("text") == text) is None, text
+    assert button(page, "打开").isVisible()  # 用户中心
 
-
-def test_an_order_paid_in_part_shows_what_it_cost(
-    qtbot: QtBot, window: Loaded, provider: FakeProvider
-) -> None:
-    # Paid with the balance after a discount: the order's total, not what a channel charged.
-    orders = provider.orders["user-1"]
-    orders[2].update(price=3000, discount=300, amount=0, paidAmount=0, currency="USD")
-    show(qtbot, window)
-    account = window.view_models.account
-    assert [r.amount for r in prop(account, "orders").rows] == ["¥15.00", "USD 27.00"]
+    synced = len(provider.requests_for("subscriptions"))
+    account.refresh(section(view_models).providerId)
+    qtbot.waitUntil(
+        lambda: (
+            len(provider.requests_for("subscriptions")) > synced and not section(view_models).busy
+        ),
+        timeout=WAIT,
+    )
+    view_models.desktop.activated.emit()
+    view_models.shell.setPage("home")
+    view_models.shell.setPage("accounts")
+    qtbot.wait(200)
+    assert sold(provider) == []
+    assert window.warnings == []
 
 
 # -- auto-renew -----------------------------------------------------------------------------------
 def test_auto_renew_is_the_one_change_and_goes_back_when_refused(
     qtbot: QtBot, window: Loaded, provider: FakeProvider
 ) -> None:
-    account = window.view_models.account
+    view_models = window.view_models
     page = show(qtbot, window)
     switch = find(page, lambda i: kind(i) == "AppSwitch")
     assert switch is not None
     press(qtbot, window, switch)
     # At once, and the switch waits for the provider before it takes another change.
-    assert prop(account, "autoRenew")
-    qtbot.waitUntil(lambda: prop(account, "canSetAutoRenew"), timeout=WAIT)
-    assert prop(account, "autoRenew")
+    assert section(view_models).autoRenew
+    qtbot.waitUntil(lambda: section(view_models).canSetAutoRenew, timeout=WAIT)
+    assert section(view_models).autoRenew
     (patch,) = provider.requests_for("auto_renew")
     assert patch.path.endswith("/subscriptions/7")
     assert patch.json() == {"autoRenew": True}
@@ -352,19 +366,19 @@ def test_auto_renew_is_the_one_change_and_goes_back_when_refused(
     # Refused: back where it was, the reason under it in danger.
     provider.fail("auto_renew", 500)
     press(qtbot, window, switch)
-    qtbot.waitUntil(lambda: prop(account, "autoRenewError") != "", timeout=WAIT)
-    qtbot.waitUntil(lambda: prop(account, "canSetAutoRenew"), timeout=WAIT)
-    assert prop(account, "autoRenew")
+    qtbot.waitUntil(lambda: section(view_models).autoRenewError != "", timeout=WAIT)
+    qtbot.waitUntil(lambda: section(view_models).canSetAutoRenew, timeout=WAIT)
+    shown = section(view_models)
+    assert shown.autoRenew
     assert switch.property("checked")
-    assert "无法连接服务商" in prop(account, "autoRenewError")
-    error = find(page, lambda i: i.property("text") == prop(account, "autoRenewError"))
-    assert error is not None
-    assert prop(account, "status") == "user@example.com · 示例服务商"  # no header error
+    assert "无法连接服务商" in shown.autoRenewError
+    assert find(page, lambda i: i.property("text") == shown.autoRenewError) is not None
+    assert shown.status == "user@example.com"  # the section's status keeps its account
     assert window.warnings == []
 
 
 # -- the browser ---------------------------------------------------------------------------------
-def test_every_purchase_opens_the_user_center_and_is_read_again_on_return(
+def test_the_links_open_the_user_center_and_watch_the_account(
     qtbot: QtBot,
     window: Loaded,
     provider: FakeProvider,
@@ -383,44 +397,64 @@ def test_every_purchase_opens_the_user_center_and_is_read_again_on_return(
     monkeypatch.setattr(accounts, "watch", watching)
     page = show(qtbot, window)
     base = provider.base
-    for text, index, address in (
-        ("续费", 0, "/subscription?id=7"),  # 当前订阅
-        ("更换套餐", 0, "/plans"),
-        ("续费", 1, "/subscription?id=9"),  # 基础版, which ran out
-        ("充值", 0, "/wallet"),
-        ("明细", 0, "/wallet"),
-        ("选购", 0, "/plans?checkout=pro:month"),
-        ("去支付", 0, "/orders"),
-        ("密码与两步验证", 0, "/settings/security"),
-        ("登录设备", 0, "/settings/devices"),
+    for text, address in (
+        ("续费", "/subscription?id=7"),  # 当前订阅
+        ("更换套餐", "/plans"),
+        ("打开", "/"),  # 用户中心: plans, top-ups and orders
+        ("密码与两步验证", "/settings/security"),
+        ("登录设备", "/settings/devices"),
     ):
-        target = button(page, text, index)
+        target = button(page, text)
         assert kind(target) == "ExternalButton", text
         count = len(opened)
         press(qtbot, window, target)
         assert opened[count:] == [base + address], text
-    pid = prop(view_models.account, "providerId")
-    qtbot.waitUntil(lambda: len(watched) == 9, timeout=WAIT)
+    pid = section(view_models).providerId
+    qtbot.waitUntil(lambda: len(watched) == 5, timeout=WAIT)
     assert set(watched) == {pid}
 
-    # The more menu's 在用户中心打开.
-    more = more_button(page)
-    more.forceActiveFocus(Qt.FocusReason.TabFocusReason)
-    window.key(qtbot, Qt.Key.Key_Space)
-    items = window.overlay_items(lambda i: kind(i) == "AppMenuItem")
-    assert [(i.property("text"), i.property("separatorBefore")) for i in items] == [
-        ("刷新", False),
-        ("在用户中心打开", False),
-        ("退出登录", True),
-    ]
-    assert items[2].property("destructive")
+    # The section's more menu: 在用户中心打开.
+    press(qtbot, window, more_button(page))
+    assert menu(window) == [("刷新", False), ("在用户中心打开", False), ("退出登录", True)]
     pick(qtbot, window, "在用户中心打开")
     assert opened[-1] == base + "/"
 
-    # Back in the window, what was bought or paid for is read again.
-    wallets = len(provider.requests_for("wallet"))
-    view_models.desktop.activated.emit()
-    qtbot.waitUntil(lambda: len(provider.requests_for("wallet")) > wallets, timeout=WAIT)
+    # 基础版 ran out: its menu renews it on the web.
+    press(qtbot, window, more_button(page, "基础版"))
+    assert ("在网页上续费", True) in menu(window)
+    pick(qtbot, window, "在网页上续费")
+    assert opened[-1] == base + "/subscription?id=9"
+    qtbot.waitUntil(lambda: len(watched) == 7, timeout=WAIT)
+    assert window.warnings == []
+
+
+def test_a_subscriptions_menu_has_the_accounts_items(
+    qtbot: QtBot, window: Loaded, provider: FakeProvider
+) -> None:
+    page = show(qtbot, window)
+    press(qtbot, window, more_button(page, "专业版"))
+    assert menu(window) == [
+        ("更新", False),
+        ("每 24 小时自动更新", False),
+        ("编辑覆写…", False),
+        ("使用它的规则", False),
+        ("不加入节点池", False),
+        ("在网页上续费", True),
+        ("退出「示例服务商」", True),
+    ]
+    window.key(qtbot, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: window.focused() is more_button(page, "专业版"), timeout=WAIT)
+
+    # 编辑覆写… opens one editor, this list's, though the subscriptions page has its own.
+    press(qtbot, window, more_button(page, "专业版"))
+    pick(qtbot, window, "编辑覆写…")
+    qtbot.waitUntil(
+        lambda: len(window.overlay_items(lambda i: kind(i) == "CodeEditor")) == 1, timeout=WAIT
+    )
+    qtbot.wait(100)
+    assert len(window.overlay_items(lambda i: kind(i) == "CodeEditor")) == 1
+    window.key(qtbot, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: window.focused() is more_button(page, "专业版"), timeout=WAIT)
     assert window.warnings == []
 
 
@@ -431,37 +465,33 @@ def test_an_account_to_sign_in_again_keeps_its_data_and_offers_the_way_back(
     view_models = window.view_models
     account = view_models.account
     page = show(qtbot, window)
+    pid = section(view_models).providerId
     provider.revoke()
-    account.refresh()
-    qtbot.waitUntil(lambda: prop(account, "needsSignIn"), timeout=WAIT)
-    assert (prop(account, "status"), prop(account, "statusTone")) == (
-        "需要重新登录 · 示例服务商",
-        "warning",
-    )
-    # The last synced subscriptions stay; the wallet, plans and orders wait for a sign-in.
-    assert prop(account, "currentName") == "专业版"
-    assert prop(account, "signInText") == "需要重新登录"
-    assert not prop(account, "canSetAutoRenew")
-    for note in ("walletNote", "plansNote", "ordersNote"):
-        assert prop(account, note) == "重新登录后显示"
-    assert prop(account, "orders").rows == []
-    wallets = len(provider.requests_for("wallet"))
-    view_models.shell.setPage("overview")
-    view_models.shell.setPage("account")
-    qtbot.wait(200)
-    assert len(provider.requests_for("wallet")) == wallets  # not asked for
+    account.refresh(pid)
+    qtbot.waitUntil(lambda: section(view_models).needsSignIn, timeout=WAIT)
+    shown = section(view_models)
+    assert (shown.status, shown.statusTone) == ("user@example.com · 需要重新登录", "warning")
+    # The last synced subscriptions stay.
+    assert shown.currentName == "专业版"
+    assert shown.signInText == "需要重新登录"
+    assert not shown.canSetAutoRenew
 
-    # 重新登录…: the sign-in dialog on the provider's address, and back to the button.
+    # 重新登录…: the steps open on the page, on the provider's address, 继续 focused; Esc puts
+    # them away and gives the focus back.
     again = button(page, "重新登录…")
     again.forceActiveFocus(Qt.FocusReason.TabFocusReason)
     sign_in = view_models.provider_sign_in
     window.key(qtbot, Qt.Key.Key_Space)
     qtbot.waitUntil(lambda: prop(sign_in, "active"), timeout=WAIT)
     assert prop(sign_in, "address") == provider.base
+    qtbot.waitUntil(lambda: steps_shown(page), timeout=WAIT)
+    qtbot.waitUntil(lambda: window.focused_text() == "继续", timeout=WAIT)
+    assert prop(view_models.shell, "currentPage") == "accounts"
     window.key(qtbot, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: window.focused() is again, timeout=WAIT)
+    assert not steps_shown(page)
 
-    # Signed in again: the account is read again, and so are its wallet, plans and orders.
+    # Signed in again: the account is read again.
     accounts = view_models.library.accounts
 
     async def signing_in() -> str:
@@ -472,9 +502,9 @@ def test_an_account_to_sign_in_again_keeps_its_data_and_offers_the_way_back(
 
     pid = call(view_models, signing_in())
     sign_in.signedIn.emit(pid)
-    qtbot.waitUntil(lambda: not prop(account, "needsSignIn"), timeout=WAIT)
+    qtbot.waitUntil(lambda: not section(view_models).needsSignIn, timeout=WAIT)
     qtbot.waitUntil(lambda: ready(view_models), timeout=WAIT)
-    assert prop(account, "status") == "user@example.com · 示例服务商"
+    assert section(view_models).status == "user@example.com"
     assert window.warnings == []
 
 
@@ -484,37 +514,21 @@ def test_offline_the_page_says_when_it_last_synced(
     view_models = window.view_models
     account = view_models.account
     show(qtbot, window)
+    pid = section(view_models).providerId
     provider.fail("subscriptions", 503, times=3)
     call(view_models, view_models.library.accounts.sync_all(max_age=0))  # recorded, not raised
     account.reload()
-    qtbot.waitUntil(lambda: prop(account, "status") == "上次同步 刚刚", timeout=WAIT)
-    assert prop(account, "statusTone") == ""
-    assert prop(account, "currentName") == "专业版"  # what it said then
+    qtbot.waitUntil(
+        lambda: section(view_models).status == "user@example.com · 上次同步 刚刚", timeout=WAIT
+    )
+    assert section(view_models).statusTone == ""
+    assert section(view_models).currentName == "专业版"  # what it said then
 
     # 刷新 that fails says why, in danger.
-    account.refresh()
-    qtbot.waitUntil(lambda: prop(account, "statusTone") == "danger", timeout=WAIT)
-    assert prop(account, "status").startswith("无法连接服务商")
-    assert not prop(account, "busy")
-
-
-def test_a_group_that_cannot_be_read_says_why_and_the_others_show(
-    qtbot: QtBot, window: Loaded, provider: FakeProvider
-) -> None:
-    view_models = window.view_models
-    account = view_models.account
-    provider.fail("wallet", 500, times=5)
-    qtbot.waitUntil(lambda: "account" in listed(view_models), timeout=WAIT)
-    view_models.shell.setPage("account")
-    qtbot.waitUntil(lambda: prop(account, "walletNoteDanger"), timeout=WAIT)
-    assert prop(account, "walletNote").startswith("无法连接服务商")
-    assert prop(account, "walletBalance") == ""
-    qtbot.waitUntil(
-        lambda: prop(account, "ordersNote") == "" and prop(account, "plansNote") == "", timeout=WAIT
-    )
-    page = window.item(lambda i: kind(i) == "AccountPage")
-    assert button(page, "充值").isVisible()  # the user center still works
-    assert window.warnings == []
+    account.refresh(pid)
+    qtbot.waitUntil(lambda: section(view_models).statusTone == "danger", timeout=WAIT)
+    assert section(view_models).status.startswith("无法连接服务商")
+    assert not section(view_models).busy
 
 
 # -- using and signing out -----------------------------------------------------------------------
@@ -522,32 +536,34 @@ def test_using_a_subscription_of_the_account(
     qtbot: QtBot, window: Loaded, provider: FakeProvider
 ) -> None:
     view_models = window.view_models
-    account, profiles = view_models.account, view_models.profiles
+    profiles = view_models.profiles
     page = show(qtbot, window)
-    use = button(page, "使用")
-    with qtbot.waitSignal(account.applied, timeout=WAIT):
-        press(qtbot, window, use)
-    qtbot.waitUntil(lambda: prop(account, "subscriptions").rows[0].inUse, timeout=WAIT)
+    press(qtbot, window, more_button(page, "专业版"))
+    with qtbot.waitSignal(profiles.applied, timeout=WAIT):
+        pick(qtbot, window, "使用它的规则")
     qtbot.waitUntil(lambda: prop(profiles, "activeName") == "专业版", timeout=WAIT)
-    assert find(page, lambda i: i.property("text") == "使用中") is not None
+    # A link item: the routing page shows the rules in use.
+    assert prop(view_models.shell, "currentPage") == "routing"
+    pid = section(view_models).providerId
+    qtbot.waitUntil(lambda: subscriptions(view_models, pid)[0].active, timeout=WAIT)
     assert provider.requests_for("config")  # its config, downloaded first
     assert window.warnings == []
 
 
 # Slow: the provider answers once the confirmation has closed, and 退出登录 is off (busy)
 # until then.
+@pytest.mark.usefixtures("screen_reader")
 @pytest.mark.parametrize("slow", [False, True], ids=["answered", "answered-after-closing"])
-def test_signing_out_of_the_last_account_goes_to_the_subscriptions_page(
+def test_signing_out_of_the_last_account_leaves_the_sign_in_steps(
     qtbot: QtBot, window: Loaded, provider: FakeProvider, slow: bool
 ) -> None:
     view_models = window.view_models
     account, shell, profiles = view_models.account, view_models.shell, view_models.profiles
-    show(qtbot, window)
-    pid = prop(account, "providerId")
+    page = show(qtbot, window)
+    pid = section(view_models).providerId
     call(view_models, view_models.library.accounts.use(pid, 7))
     view_models.profiles.reload()
-    qtbot.waitUntil(lambda: prop(account, "subscriptions").rows[0].inUse, timeout=WAIT)
-    page = window.item(lambda i: kind(i) == "AccountPage")
+    qtbot.waitUntil(lambda: subscriptions(view_models, pid)[0].active, timeout=WAIT)
 
     # From 账户与安全, by the keyboard: a destructive confirmation that names what goes and
     # whose rules come next.
@@ -572,43 +588,25 @@ def test_signing_out_of_the_last_account_goes_to_the_subscriptions_page(
         )
         gate.set()
 
-    # The page and its tab go; 添加 on the subscriptions page has the focus, with its ring.
-    qtbot.waitUntil(lambda: "account" not in listed(view_models), timeout=WAIT)
-    assert prop(shell, "currentPage") == "profiles"
-    add = window.item(lambda i: kind(i) == "MenuButton" and i.property("text") == "添加")
-    qtbot.waitUntil(lambda: window.focused() is add, timeout=WAIT)
-    assert add.property("visualFocus")
+    # The section goes and the page stays, now the sign-in steps, whose address has the focus.
+    qtbot.waitUntil(lambda: sections(view_models) == [], timeout=WAIT)
+    assert prop(shell, "currentPage") == "accounts"
+    assert "accounts" in listed(view_models)
+    qtbot.waitUntil(lambda: steps_shown(page), timeout=WAIT)
+    qtbot.waitUntil(lambda: accessible(window.focused()).name == "服务商地址", timeout=WAIT)
     qtbot.waitUntil(lambda: len(prop(profiles, "model").rows) == 3, timeout=WAIT)
     assert prop(profiles, "activeName") == "示例订阅 A"
     assert provider.requests_for("sign_out")
     assert window.warnings == []
 
 
-def test_signing_out_on_the_subscriptions_page_takes_the_page_away(
-    qtbot: QtBot, window: Loaded
+@pytest.mark.usefixtures("screen_reader")
+def test_each_provider_has_its_section(
+    qtbot: QtBot, window: Loaded, provider: FakeProvider
 ) -> None:
     view_models = window.view_models
-    shell, profiles = view_models.shell, view_models.profiles
-    show(qtbot, window)
-    shell.setPage("profiles")
-    qtbot.waitUntil(lambda: len(prop(profiles, "model").rows) == 5, timeout=WAIT)
-    row = next(r for r in prop(profiles, "model").rows if r.isProvider)
-    with qtbot.waitSignal(profiles.signOutRequested, timeout=WAIT):
-        profiles.requestSignOut(row.profileId)
-    profiles.confirmSignOut()
-    qtbot.waitUntil(lambda: "account" not in listed(view_models), timeout=WAIT)
-    assert prop(shell, "currentPage") == "profiles"
-    assert not prop(view_models.account, "hasAccounts")
-    assert window.warnings == []
-
-
-def test_several_providers_are_chosen_in_the_header(
-    qtbot: QtBot, window: Loaded, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    view_models = window.view_models
-    account, shell = view_models.account, view_models.shell
     page = show(qtbot, window)
-    first = prop(account, "providerId")
+    first = section(view_models).providerId
     other = FakeProvider()
     try:
         other.site["name"] = "另一个服务商"
@@ -624,38 +622,31 @@ def test_several_providers_are_chosen_in_the_header(
             return pid
 
         second = call(view_models, signing_in())
-        # The sign-in dialog says so as it completes: the page shows that account.
+        # The sign-in steps say so as they complete: the page shows that account too.
         view_models.provider_sign_in.signedIn.emit(second)
-        qtbot.waitUntil(lambda: prop(account, "multiple"), timeout=WAIT)
-        qtbot.waitUntil(
-            lambda: prop(account, "status") == "user@example.com · 另一个服务商", timeout=WAIT
-        )
-        assert prop(account, "providerId") == second
-        assert [(o["label"], o["note"]) for o in prop(account, "providerOptions")] == [
-            ("示例服务商", "user@example.com"),
-            ("另一个服务商", "user@example.com"),
+        qtbot.waitUntil(lambda: len(sections(view_models)) == 2, timeout=WAIT)
+        assert [(s.providerId, s.siteName) for s in sections(view_models)] == [
+            (first, "示例服务商"),
+            (second, "另一个服务商"),
         ]
-        select = find(page, lambda i: kind(i) == "AppSelect")
-        assert select is not None
-        assert select.property("current") == second
-        qtbot.waitUntil(lambda: other.requests_for("wallet") != [], timeout=WAIT)
+        headings = [
+            i.property("text")
+            for i in find_all(
+                page, lambda i: kind(i) == "UiText" and accessible(i).role == Role.Heading
+            )
+        ]
+        assert headings == ["账号", "示例服务商", "另一个服务商"]
 
-        account.selectProvider(first)
-        assert prop(account, "status") == "user@example.com · 示例服务商"
-        wallets = len(provider.requests_for("wallet"))
-        qtbot.waitUntil(lambda: len(provider.requests_for("wallet")) > wallets, timeout=WAIT)
-
-        # Signing out of one from the more menu leaves the page on the other.
-        more = more_button(page)
-        press(qtbot, window, more)
+        # Signing out of one from its more menu leaves the other; the focus moves to its menu.
+        press(qtbot, window, more_button(page))
         pick(qtbot, window, "退出登录")
         qtbot.waitUntil(lambda: window.focused_text() == "取消", timeout=WAIT)
         window.key(qtbot, Qt.Key.Key_Tab)
         window.key(qtbot, Qt.Key.Key_Return)
-        qtbot.waitUntil(lambda: not prop(account, "multiple"), timeout=WAIT)
-        assert prop(account, "providerId") == second
-        assert prop(shell, "currentPage") == "account"
-        qtbot.waitUntil(lambda: window.focused() is more, timeout=WAIT)
+        qtbot.waitUntil(lambda: len(sections(view_models)) == 1, timeout=WAIT)
+        assert section(view_models).providerId == second
+        assert prop(view_models.shell, "currentPage") == "accounts"
+        qtbot.waitUntil(lambda: window.focused() is more_button(page, "另一个服务商"), timeout=WAIT)
         assert window.warnings == []
     finally:
         other.close()
@@ -686,15 +677,18 @@ def test_the_smallest_window_reaches_every_control_in_order_with_its_name(
     page = show(qtbot, window)
     qtbot.wait(100)
 
-    # One column, nothing wider than the page.
+    # Two columns, neither narrower than a group's least width, nothing wider than the page.
     grid = find(page, lambda i: kind(i) == "QQuickGridLayout")
     assert grid is not None
-    assert grid.property("columns") == 1
+    assert grid.property("columns") == 2
+    columns = [c for c in grid.childItems() if c.isVisible()]
+    assert len(columns) == 2
+    assert all(c.width() >= GROUP_COLUMN_MIN for c in columns)
     right = page.mapRectToScene(QRectF(0, 0, page.width(), page.height())).right()
-    for group in find_all(page, lambda i: kind(i) == "Group"):
+    for group in find_all(page, lambda i: kind(i) in ("Group", "SubscriptionList")):
         assert group.mapRectToScene(QRectF(0, 0, group.width(), group.height())).right() <= right
 
-    tab = window.item(lambda i: kind(i) == "NavItem" and i.property("page") == "account")
+    tab = window.item(lambda i: kind(i) == "NavItem" and i.property("page") == "accounts")
     stops = tab_cycle(qtbot, window, tab)
     controls = find_all(page, lambda i: i.activeFocusOnTab() and i.isEnabled())
     assert [c for c in controls if c not in stops] == []
@@ -707,23 +701,22 @@ def test_the_smallest_window_reaches_every_control_in_order_with_its_name(
         assert window.focus_ring(stop) is not None, f"{info.name} shows no focus ring"
         assert window.on_screen(stop), f"{info.name} is scrolled out of view"
 
-    # The header, then the left column top to bottom, then the right one.
+    # The section's menu, then the left column top to bottom, then the right one; then
+    # 添加服务商.
     names = [accessible(stop).name for stop in stops]
-    first = names.index("账户的更多操作")
-    assert names[first : first + 13] == [
-        "账户的更多操作",
+    first = names.index("示例服务商 的更多操作")
+    assert names[first : first + 11] == [
+        "示例服务商 的更多操作",
         "自动续费",
         "续费" + BROWSER,
         "更换套餐" + BROWSER,
-        "使用 专业版",
-        "续费 基础版" + BROWSER,
-        "充值" + BROWSER,
-        "钱包明细" + BROWSER,
-        "选购 专业版" + BROWSER,
-        "去支付 专业版" + BROWSER,
+        "专业版 的更多操作",
+        "基础版 的更多操作",
+        "打开用户中心" + BROWSER,
         "密码与两步验证" + BROWSER,
         "登录设备" + BROWSER,
         "退出登录",
+        "添加服务商",
     ]
     assert window.warnings == []
 
@@ -732,16 +725,11 @@ def test_the_smallest_window_reaches_every_control_in_order_with_its_name(
 @pytest.mark.parametrize("window", ["en"], indirect=True)
 def test_in_english_the_links_say_they_open_the_browser(qtbot: QtBot, window: Loaded) -> None:
     view_models = window.view_models
-    qtbot.waitUntil(lambda: "account" in listed(view_models), timeout=WAIT)
-    view_models.shell.setPage("account")
-    account = view_models.account
-    # The wallet can come before the sync that brings the subscriptions and their 续费.
-    qtbot.waitUntil(lambda: ready(view_models), timeout=WAIT)
-    page = window.item(lambda i: kind(i) == "AccountPage")
+    page = show(qtbot, window)
     renew = button(page, "Renew")
     assert accessible(renew).name == "Renew (opens in browser)"
-    assert prop(account, "walletLevel") == "白银 · 5% off"
-    assert prop(account, "currentDevices") == "2 / 3 online"
-    tab = window.item(lambda i: kind(i) == "NavItem" and i.property("page") == "account")
-    assert tab.property("text") == "Account"
+    assert section(view_models).currentDevices == "2 / 3 online"
+    tab = window.item(lambda i: kind(i) == "NavItem" and i.property("page") == "accounts")
+    assert tab.property("text") == "Accounts"
+    assert button(page, "Add provider").isVisible()
     assert window.warnings == []

@@ -232,7 +232,7 @@ AppDialog {
                             Layout.fillWidth: true
                             text: dialog.vpngate.error !== "" ? dialog.vpngate.error : dialog.vpngate.serversDetail
                             role: Theme.type.caption
-                            color: dialog.vpngate.error !== "" ? Theme.danger : Theme.textMuted
+                            color: dialog.vpngate.error !== "" ? Theme.dangerText : Theme.textMuted
                             wrapMode: Text.Wrap
                         }
                     }
@@ -329,7 +329,7 @@ AppDialog {
             visible: text !== ""
             text: dialog.vpngate.changeError
             role: Theme.type.caption
-            color: Theme.danger
+            color: Theme.dangerText
             wrapMode: Text.Wrap
         }
     }

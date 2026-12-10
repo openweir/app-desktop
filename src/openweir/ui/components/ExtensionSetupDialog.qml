@@ -105,7 +105,7 @@ AppDialog {
         visible: !dialog.activationPending && text !== ""
         text: dialog.overview.extensionSettingsError
         role: Theme.type.caption
-        color: Theme.danger
+        color: Theme.dangerText
         wrapMode: Text.Wrap
     }
 

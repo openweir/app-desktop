@@ -142,8 +142,10 @@ def plan(test_url: str) -> str:
 
 
 def curl(mixed_port: int, url: str) -> str:
+    """Through the mixed port for every host, whatever NO_PROXY says (App.curl)."""
+    proxy = f"http://127.0.0.1:{mixed_port}"
     done = subprocess.run(
-        ["curl", "-sS", "--max-time", "5", "-x", f"http://127.0.0.1:{mixed_port}", url],
+        ["curl", "-sS", "--max-time", "5", "--noproxy", "", "-x", proxy, url],
         capture_output=True,
         text=True,
         check=False,

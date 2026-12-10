@@ -3,155 +3,95 @@ import QtQuick
 import QtQuick.Layouts
 import OpenWeir
 
+// The narrow rail of pages (DESIGN.md "侧栏导航"): a raised, rounded block beside the pages,
+// 设置 at its foot. On macOS the system's traffic lights sit at its top.
 Rectangle {
     id: root
 
     required property ShellViewModel shell
-    required property RoutingViewModel routing
 
-    // The page's tab in the sidebar, or null while the sidebar does not list it.
+    // The page's tab in the rail, or null while the rail does not list it.
     function tab(page: string): NavItem {
         for (let i = 0; i < tabs.count; ++i) {
-            const item = tabs.itemAt(i) as NavItem
+            const item = (tabs.itemAt(i) as RailSlot)?.tab ?? null
             if (item?.page === page)
                 return item
         }
         return null
     }
 
-    implicitWidth: Theme.sidebarWidth
+    implicitWidth: Theme.railWidth
+    radius: Theme.radiusXl
     color: Theme.sidebar
+    border.width: 0.5
+    border.color: Theme.sidebarLine
 
-    // The top of the sidebar is part of the title band.
+    // The rail's top is part of the title band, which moves the window.
     TitleBandArea {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: Theme.titlebarHeight
-    }
-
-    Rectangle {
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 1
-        color: Theme.border
+        height: column.anchors.topMargin
     }
 
     ColumnLayout {
+        id: column
+
         anchors.fill: parent
-        // macOS: the mark sits just below the traffic lights, which the system places in the
-        // title bar the safe area covers, clearing them by space-2. Windows: the app's name is on
-        // the title band's centre line, level with the page title and the caption buttons.
-        // Linux: level with the page title too, below the system's title bar.
+        // macOS: the first page clears the traffic lights, which the system places in the
+        // title bar the safe area covers. Windows and Linux: the rail starts below a title bar.
         anchors.topMargin: {
-            if (TitleBand.mac)
-                return Math.max(Theme.sidebarTopMacos, root.SafeArea.margins.top + Theme.space2)
-            return TitleBand.linux ? Theme.sidebarTopLinux : Theme.sidebarTopWindows
+            if (!TitleBand.mac)
+                return TitleBand.linux ? Theme.railTopLinux : Theme.railTopWindows
+            const lights = root.SafeArea.margins.top + Theme.space3
+            return Math.max(Theme.railTopMacos - Theme.railMargin, lights - root.y)
         }
-        anchors.bottomMargin: Theme.space5
-        anchors.leftMargin: 14
-        anchors.rightMargin: 15
-        spacing: Theme.space6
+        anchors.bottomMargin: Theme.space2
+        spacing: Theme.space1
+        Accessible.role: Accessible.PageTabList
+        Accessible.name: qsTr("页面")
 
-        RowLayout {
-            Layout.leftMargin: Theme.space2
-            spacing: 10
+        Repeater {
+            id: tabs
 
-            // The OpenWeir mark in the text colour, black in light and white in dark, without a
-            // tile (DESIGN.md "Shapes").
-            Icon {
-                name: "mark"
-                size: 30
-                color: Theme.text
+            model: root.shell.pages
+            // A tab that goes as its page goes hands its focus to the shown page's tab.
+            onItemRemoved: (index, item) => {
+                if ((item as RailSlot).tab.activeFocus)
+                    root.tab(root.shell.currentPage)?.forceActiveFocus(Focus.reasonAfter((item as RailSlot).tab))
             }
 
-            ColumnLayout {
-                spacing: 0
+            RailSlot {
+                id: slot
 
-                UiText {
-                    text: Qt.application.name
-                    role: Theme.type.bodyMdStrong
-                }
+                required property string label
+                required property string name
+                required property string page
+                required property string iconName
 
-                AccessibleText {
-                    Layout.maximumWidth: Theme.sidebarWidth - 92
-                    text: root.routing.sidebarLabel
-                    role: Theme.type.caption
-                    color: Theme.textMuted
-                    elide: Text.ElideMiddle
-                }
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-            Accessible.role: Accessible.PageTabList
-            Accessible.name: qsTr("页面")
-
-            Repeater {
-                id: tabs
-
-                model: root.shell.pages
-                // A tab that goes as the tunnel stops hands its focus to the shown page's tab.
-                onItemRemoved: (index, item) => {
-                    if (item.activeFocus)
-                        root.tab(root.shell.currentPage)?.forceActiveFocus(Focus.reasonAfter(item))
-                }
+                // 设置 sits at the rail's foot, the slot above it taking the rest.
+                Layout.fillHeight: page === "settings"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: navItem.implicitWidth
+                Layout.preferredHeight: navItem.implicitHeight
+                tab: navItem
 
                 NavItem {
-                    required property string label
-                    required page
-                    required iconName
+                    id: navItem
 
-                    Layout.fillWidth: true
-                    text: label
-                    active: root.shell.currentPage === page
-                    onClicked: root.shell.setPage(page)
+                    anchors.bottom: parent.bottom
+                    page: slot.page
+                    iconName: slot.iconName
+                    text: slot.label
+                    fullName: slot.name
+                    active: root.shell.currentPage === slot.page
+                    onClicked: root.shell.setPage(slot.page)
                 }
             }
         }
+    }
 
-        Item {
-            Layout.fillHeight: true
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: status.implicitHeight + 2 * Theme.space3
-            radius: Theme.radiusMd
-            color: Theme.background
-            Accessible.role: Accessible.Grouping
-            Accessible.name: qsTr("服务状态")
-
-            ColumnLayout {
-                id: status
-                anchors.fill: parent
-                anchors.margins: Theme.space3
-                spacing: 6
-
-                RowLayout {
-                    spacing: Theme.space2
-
-                    StatusDot {
-                        running: root.shell.serviceAvailable
-                    }
-
-                    AccessibleText {
-                        text: root.shell.serviceText
-                        role: Theme.type.labelSmStrong
-                    }
-                }
-
-                AccessibleText {
-                    Layout.fillWidth: true
-                    text: root.shell.serviceDetail
-                    role: Theme.type.caption
-                    color: Theme.textMuted
-                    wrapMode: Text.Wrap
-                }
-            }
-        }
+    component RailSlot: Item {
+        property NavItem tab
     }
 }

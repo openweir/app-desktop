@@ -34,7 +34,7 @@ from email.utils import parsedate_to_datetime
 from functools import partial
 from http.client import HTTPException
 from typing import IO, Any, Never
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from openweir import __version__
 from openweir.host.workers import run_blocking
@@ -43,7 +43,6 @@ from openweir.models.provider.types import (
     MAX_JSON_BYTES,
     MAX_SUBSCRIPTIONS,
     METHOD_EMAIL_CODE,
-    ORDER_WITHDRAWAL,
     PROVIDER_ACCOUNT_DISABLED,
     PROVIDER_APP_DISABLED,
     PROVIDER_BAD_RESPONSE,
@@ -66,17 +65,12 @@ from openweir.models.provider.types import (
     TWO_FACTOR_TTL_S,
     Account,
     Currency,
-    Level,
-    OrderSummary,
-    Price,
     ProviderError,
-    PublicPlan,
     RemoteSubscription,
     Session,
     SignInOptions,
     Site,
     TwoFactorChallenge,
-    Wallet,
 )
 from openweir.models.subscription import MAX_CONFIG_BYTES, TIMEOUT_S, Download, read_download
 from openweir.models.subscription import USER_AGENT as CONFIG_USER_AGENT
@@ -92,8 +86,6 @@ ACCEPT_LANGUAGE = {"zh": "zh-CN", "en": "en-US"}
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # A Retry-After longer than this counts as this long.
 RETRY_AFTER_MAX_S = 86400.0
-# GET /api/v1/app/billing/orders takes pages of at most this many.
-MAX_ORDERS = 100
 
 # The api-edge paths (its src/core/paths.ts and the features' routes).
 SITE = "/api/v1/app/site"
@@ -107,9 +99,6 @@ VERIFY_TOTP = "/api/auth/two-factor/verify-totp"
 SIGN_OUT = "/api/auth/sign-out"
 ME = "/api/v1/app/me"
 SUBSCRIPTIONS = "/api/v1/app/billing/subscriptions"
-WALLET = "/api/v1/app/billing/wallet"
-PLANS = "/api/v1/app/billing/plans"
-ORDERS = "/api/v1/app/billing/orders"
 CONFIG = "/api/v1/app/proxy/subscriptions/{id}/config"
 _AUTH = "/api/auth/"
 
@@ -633,94 +622,6 @@ def _subscription(value: object) -> RemoteSubscription:
     )
 
 
-def _level(fields: _Fields | None) -> Level | None:
-    if fields is None:
-        return None
-    return Level(
-        id=fields.text("id"),
-        name=fields.text_or("name"),
-        discount_percent=fields.integer_or("discountPercent"),
-        min_spent=fields.optional_integer("minSpent"),
-        min_days=fields.optional_integer("minDays"),
-    )
-
-
-def _wallet(value: object) -> Wallet:
-    fields = _Fields(value, "wallet")
-    return Wallet(
-        currency=fields.text("currency"),
-        balance=fields.integer_or("balance"),
-        points=fields.integer_or("points"),
-        commission=fields.integer_or("commission"),
-        total_spent=fields.integer_or("totalSpent"),
-        paid_days=fields.integer_or("paidDays"),
-        level=_level(fields.optional_child("level")),
-        next_level=_level(fields.optional_child("nextLevel")),
-        user_id=fields.text_or("userId"),
-    )
-
-
-def _plans(value: object) -> tuple[PublicPlan, ...]:
-    answer = _Fields(value, "plans")
-    currency = answer.text("currency")
-    plans: list[PublicPlan] = []
-    for item in answer.items("plans"):
-        fields = _Fields(item, "plan")
-        prices = tuple(
-            Price(price.text("period"), price.integer("amount"))
-            for price in (_Fields(p, "plan price") for p in fields.items("prices"))
-        )
-        plans.append(
-            PublicPlan(
-                id=fields.text("id"),
-                kind=fields.text("kind"),
-                name=fields.text_or("name") or fields.text("id"),
-                currency=currency,
-                prices=prices,
-                description=fields.text_or("description"),
-                traffic_bytes=fields.optional_integer("trafficBytes"),
-                speed_limit=fields.integer_or("speedLimit"),
-                device_limit=fields.integer_or("deviceLimit"),
-                reset_mode=fields.text_or("resetMode", RESET_PURCHASE_DAY),
-                tags=fields.texts("tags"),
-                sold_out=fields.flag_or("soldOut"),
-            )
-        )
-    return tuple(plans)
-
-
-def _orders(value: object) -> tuple[OrderSummary, ...]:
-    orders: list[OrderSummary] = []
-    for item in _Fields(value, "orders").items("items"):
-        fields = _Fields(item, "order")
-        kind = fields.text("kind")
-        if kind == ORDER_WITHDRAWAL:
-            continue
-        orders.append(
-            OrderSummary(
-                id=fields.text("id"),
-                kind=kind,
-                status=fields.text("status"),
-                currency=fields.text("currency"),
-                amount=fields.integer("amount"),
-                created_at=fields.time_or("createdAt"),
-                price=fields.integer_or("price"),
-                discount=fields.integer_or("discount"),
-                credit=fields.integer_or("credit"),
-                paid_amount=fields.integer_or("paidAmount"),
-                plan_id=fields.optional_text("planId"),
-                plan_name=fields.text_or("planName"),
-                period=fields.optional_text("period"),
-                subscription_id=fields.optional_integer("subscriptionId"),
-                expires_at=fields.optional_time("expiresAt"),
-                paid_at=fields.optional_time("paidAt"),
-                delivery=fields.optional_text("delivery"),
-                delivery_reason=fields.optional_text("deliveryReason"),
-            )
-        )
-    return tuple(orders)
-
-
 def _token(value: object) -> str:
     """The session token of a sign-in answer: printable ASCII without blanks, so that it is
     safe as a header value."""
@@ -1008,26 +909,6 @@ class HttpProviderApi:
         if subscription.id != remote_id:
             raise ProviderError(PROVIDER_BAD_RESPONSE, "the answer is another subscription")
         return subscription
-
-    async def wallet(self, origin: str, token: str) -> Wallet:
-        response = await self._api("GET", origin, WALLET, token=token)
-        if response.status != 200:
-            raise _app_failure(response, self._clock(), signed_in=True)
-        return _wallet(_json(response))
-
-    async def plans(self, origin: str, token: str | None) -> tuple[PublicPlan, ...]:
-        response = await self._api("GET", origin, PLANS, token=token)
-        if response.status != 200:
-            raise _app_failure(response, self._clock(), signed_in=token is not None)
-        return _plans(_json(response))
-
-    async def orders(self, origin: str, token: str, limit: int) -> tuple[OrderSummary, ...]:
-        size = min(max(int(limit), 1), MAX_ORDERS)
-        path = f"{ORDERS}?{urlencode({'page': 1, 'pageSize': size})}"
-        response = await self._api("GET", origin, path, token=token)
-        if response.status != 200:
-            raise _app_failure(response, self._clock(), signed_in=True)
-        return _orders(_json(response))[:size]
 
     # -- configs -----------------------------------------------------------------------------
     async def config(self, origin: str, token: str, remote_id: int) -> Download:

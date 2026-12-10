@@ -15,6 +15,8 @@ from openweir.models.backup_auto import BackupTargets, Changes
 from openweir.models.backup_google import GoogleDriveProvider
 from openweir.models.backup_icloud import ICloudProvider
 from openweir.models.credentials import CredentialStore, KeyringCredentials, ProviderTokens
+from openweir.models.flags import VERSION as FLAGS_VERSION
+from openweir.models.flags import Fetch, FlagCache
 from openweir.models.geodata import GeoDownloader, GeoUpdates
 from openweir.models.library import ProfileLibrary
 from openweir.models.provider.store import ProviderStore
@@ -29,6 +31,7 @@ from openweir.viewmodels.backup import BackupViewModel
 from openweir.viewmodels.common.async_runner import AsyncRunner
 from openweir.viewmodels.connections import ConnectionsViewModel
 from openweir.viewmodels.desktop import DesktopViewModel
+from openweir.viewmodels.flags import FlagsViewModel
 from openweir.viewmodels.logs import LogsViewModel
 from openweir.viewmodels.overview import OverviewViewModel
 from openweir.viewmodels.profiles import ProfilesViewModel
@@ -49,6 +52,7 @@ class ViewModels:
     shell: ShellViewModel
     overview: OverviewViewModel
     proxies: ProxiesViewModel
+    flags: FlagsViewModel
     profiles: ProfilesViewModel
     routing: RoutingViewModel
     connections: ConnectionsViewModel
@@ -69,6 +73,7 @@ class ViewModels:
             "shellViewModel": self.shell,
             "overviewViewModel": self.overview,
             "proxiesViewModel": self.proxies,
+            "flagsViewModel": self.flags,
             "profilesViewModel": self.profiles,
             "routingViewModel": self.routing,
             "connectionsViewModel": self.connections,
@@ -117,8 +122,8 @@ class ViewModels:
     def open_link(self, link: str) -> None:
         """An install link arrived (docs/release.md §7): show the window and the import form
         with its subscription filled in; the user imports from there. A provider's sign-in
-        link (docs/accounts.md §2) opens the sign-in dialog with its address filled in, over
-        the page that shows; the user signs in from there."""
+        link (docs/accounts.md §2) opens the 账号 page's sign-in steps with its address
+        filled in; the user signs in from there."""
         self.desktop.showWindow()
         parsed = links.parse(link)
         if isinstance(parsed, links.ProviderLink):
@@ -162,6 +167,7 @@ def compose(
     google: GoogleDriveProvider | None = None,
     take_over: Callable[[], Coroutine[Any, Any, None]] | None = None,
     update_result: int | None = None,
+    flag_fetch: Fetch | None = None,
 ) -> ViewModels:
     """``clock`` dates profile updates and subscription expiry. The settings live in the
     profiles' database unless given. ``tray_available`` and ``start_hidden``: see DesktopViewModel.
@@ -173,7 +179,9 @@ def compose(
     of a build with a Google OAuth client; automatic backup runs with either. ``take_over``
     is an administrator's take-over of another user's tunnel (OverviewViewModel).
     ``update_result`` is the Linux install helper's exit code, when the UI starts again after
-    it: the window opens on the settings page, whose version row says how it went."""
+    it: the window opens on the settings page, whose version row says how it went.
+    ``flag_fetch`` fetches the regions' flags that are not cached yet; without it the panel
+    shows the flags already in the profiles' directory, and the codes for the rest."""
     runner = AsyncRunner()
     settings_store = settings or DatabaseSettingsStore(store.database)
     # The library keeps the provider accounts' sessions in it; diagnostics tell whether there
@@ -208,7 +216,11 @@ def compose(
     overview.changed.connect(
         lambda: system_extension.tunnel_changed(bool(overview.property("connected")))
     )
-    proxies = ProxiesViewModel(host, runner, settings_store)
+    proxies = ProxiesViewModel(host, runner, settings_store, clock=clock)
+    flags = FlagsViewModel(
+        FlagCache(store.directory / "flags" / f"circle-flags-{FLAGS_VERSION}", flag_fetch),
+        runner,
+    )
     profiles = ProfilesViewModel(library, runner, clock)
     provider_sign_in = ProviderSignInViewModel(library, runner, clock)
     account = AccountViewModel(library, runner, clock)
@@ -269,7 +281,7 @@ def compose(
     )
 
     def page_shown() -> None:
-        if shell.currentPage == "proxies":
+        if shell.currentPage == "home":
             proxies.refresh()
         elif shell.currentPage == "routing":
             routing.refresh()
@@ -279,15 +291,16 @@ def compose(
             settings_page.refreshInfo()
             settings_page.refreshLoginItem()
             backup.refreshCloud()
-        connections.setActive(desktop.window_shown and shell.currentPage == "connections")
-        # The account page syncs as it shows, and reads the wallet, plans and orders.
-        account.set_shown(shell.currentPage == "account")
+        connections.setActive(desktop.window_shown and shell.currentPage == "activity")
+        # The 账号 page syncs the accounts as it shows.
+        account.set_shown(shell.currentPage == "accounts")
 
     def window_shown() -> None:
         # While the window hides, only the tray's status is polled at full rate (ui.md §8).
         overview.set_window_shown(desktop.window_shown)
         logs.set_window_shown(desktop.window_shown)
-        connections.setActive(desktop.window_shown and shell.currentPage == "connections")
+        flags.set_active(desktop.window_shown)
+        connections.setActive(desktop.window_shown and shell.currentPage == "activity")
 
     def profiles_applied() -> None:
         # The routing page lists the rules the core runs; shown later, it reads them then.
@@ -305,20 +318,26 @@ def compose(
     profiles.applied.connect(proxies.refresh)
     profiles.applied.connect(profiles_applied)
     # Signing in to a provider adds its subscriptions as profiles, and using one of them
-    # changes what the tunnel runs (docs/accounts.md §7.3).
-    # 登录服务商… on the subscriptions page and the overview, and 重新登录… on a provider's row,
-    # which names the provider's address.
+    # changes what the tunnel runs (docs/accounts.md §7.3). Its steps are on the 账号 page:
+    # 重新登录… on a provider's subscription or account, and an openweir://provider link, open
+    # them there with the provider's address filled in. 从链接导入, for a provider that signs
+    # in on the web only, opens the subscriptions page's link form.
     profiles.providerSignInRequested.connect(provider_sign_in.open)
+    provider_sign_in.openRequested.connect(lambda: shell.setPage("accounts"))
+
+    def link_import() -> None:
+        shell.setPage("profiles")
+        profiles.prefillImport("", "")
+
+    provider_sign_in.linkImportRequested.connect(link_import)
     provider_sign_in.profilesChanged.connect(profiles.reload)
     provider_sign_in.profilesChanged.connect(routing.reload)
     provider_sign_in.applied.connect(overview.refreshGroups)
     provider_sign_in.applied.connect(proxies.refresh)
     provider_sign_in.applied.connect(profiles_applied)
-    # The account page (docs/accounts.md §7.4): the sidebar lists it while there is an
-    # account. It reads the accounts again whenever the profiles change, which a sync, a
-    # sign-in or a sign-out on the subscriptions page does, and its own 使用, 退出登录 and
-    # syncs change the profiles the other pages show.
-    account.accountsChanged.connect(shell.has_accounts)
+    # The 账号 page (docs/accounts.md §7.4) reads the accounts again whenever the profiles
+    # change, which a sync, a sign-in or a sign-out does, and its own 退出登录 and syncs change
+    # the profiles the other pages show.
     account.signInRequested.connect(provider_sign_in.open)
     provider_sign_in.signedIn.connect(account.signed_in)
     provider_sign_in.profilesChanged.connect(account.reload)
@@ -329,12 +348,8 @@ def compose(
     account.applied.connect(proxies.refresh)
     account.applied.connect(profiles_applied)
 
-    def account_requested(provider_id: str) -> None:
-        """The overview's 续费: the account page, on the subscription's provider."""
-        account.selectProvider(provider_id)
-        shell.setPage("account")
-
-    profiles.accountRequested.connect(account_requested)
+    # 续费 of the subscription in use: the 账号 page, where its provider's account is.
+    profiles.accountRequested.connect(lambda _provider_id: shell.setPage("accounts"))
     # One page's change of the pool or the routing shows on the other (routing.md §4.2).
     profiles.routingChanged.connect(routing.reload)
     profiles.routingRequested.connect(lambda: shell.setPage("routing"))
@@ -349,16 +364,19 @@ def compose(
     backup.restored.connect(account.reload)
     # The WARP exit registers once the tunnel runs (docs/exits.md §2).
     overview.changed.connect(lambda: routing.tunnel_running(bool(overview.property("connected"))))
-    # The proxies page lists the running core's groups: it shows while the connection switch
-    # is on and settled, not while it connects, disconnects or recovers (D27).
+    # The home's server panel lists the running core's groups: while the connection switch is
+    # on and settled, not while it connects, disconnects or recovers (D27). It reads them as
+    # the core comes up.
     overview.changed.connect(
         lambda: shell.tunnel_running(
             bool(overview.property("connected")) and not overview.property("connectionChanging")
         )
     )
+    shell.tunnelChanged.connect(proxies.refresh)
+    # The server panel follows the mode: the groups in 智能, GLOBAL in 全局, none in 直连.
+    overview.changed.connect(lambda: proxies.set_mode(str(overview.property("mode"))))
 
     def routing_shown() -> None:
-        proxies.set_pool(*routing.pool_sources())
         connections.set_entry_names(routing.entry_names())
 
     routing.changed.connect(routing_shown)
@@ -378,6 +396,7 @@ def compose(
         shell,
         overview,
         proxies,
+        flags,
         profiles,
         routing,
         connections,

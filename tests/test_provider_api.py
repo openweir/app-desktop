@@ -554,93 +554,13 @@ def test_one_subscription_and_auto_renew(client: HttpProviderApi, provider: Fake
     assert error.code == types.PROVIDER_SUBSCRIPTION_MISSING
 
 
-def test_wallet_plans_and_orders(client: HttpProviderApi, provider: FakeProvider) -> None:
-    session = sign_in(client, provider)
-    wallet = run(lambda: client.wallet(provider.base, session.token))
-    assert wallet.currency == "CNY"
-    assert (wallet.balance, wallet.points, wallet.total_spent, wallet.paid_days) == (
-        1500,
-        120,
-        9900,
-        90,
-    )
-    assert wallet.level == types.Level("silver", "白银", 5, 5000, None)
-    assert wallet.next_level == types.Level("gold", "黄金", 10, 20000, 365)
-    assert wallet.user_id == "user-1"
-
-    plans = run(lambda: client.plans(provider.base, None))
-    assert [p.id for p in plans] == ["pro", "pack-50"]
-    pro, pack = plans
-    assert pro.prices == (types.Price("month", 1500), types.Price("year", 15000))
-    assert (pro.currency, pro.traffic_bytes, pro.device_limit, pro.tags) == (
-        "CNY",
-        100 * GIB,
-        3,
-        ("推荐",),
-    )
-    assert pack.kind == types.PLAN_TRAFFIC_PACK
-    assert pack.sold_out
-    assert pack.description == ""
-    run(lambda: client.plans(provider.base, session.token))
-    public, signed_in = provider.requests_for("plans")
-    assert public.header("authorization") is None
-    assert signed_in.bearer == session.token
-
-    orders = run(lambda: client.orders(provider.base, session.token, 5))
-    assert [o.id for o in orders] == ["o-3", "o-1"]  # no withdrawal
-    assert orders[0].pending
-    assert orders[0].plan_id == "pro"
-    assert orders[0].paid_at is None
-    assert orders[1].paid_at == NOW - 86400
-    [request] = provider.requests_for("orders")
-    assert request.query == "page=1&pageSize=5"
-    run(lambda: client.orders(provider.base, session.token, 1000))
-    assert provider.requests_for("orders")[-1].query == "page=1&pageSize=100"
-    # The total, as the user center lists it, after a level's discount and a change's credit.
-    assert (orders[1].price, orders[1].discount, orders[1].credit) == (1500, 0, 0)
-    assert orders[1].total == 1500
-    provider.orders["user-1"][2].update(price=3000, discount=300, credit=1000)
-    changed = run(lambda: client.orders(provider.base, session.token, 5))[1]
-    assert (changed.discount, changed.credit, changed.total) == (300, 1000, 1700)
-
-
-def test_a_paid_order_can_wait_for_a_server(
-    client: HttpProviderApi, provider: FakeProvider
-) -> None:
-    # A plan whose servers are all taken: completed and paid, nothing opened yet.
-    session = sign_in(client, provider)
-    waiting = provider.order(
-        "o-4", "new", "completed", planId="pro", delivery="waiting", deliveryReason="full"
-    )
-    provider.answer("orders", 200, {"items": [waiting], "total": 1})
-    [order] = run(lambda: client.orders(provider.base, session.token, 5))
-    assert (order.delivery, order.delivery_reason) == (types.DELIVERY_WAITING, "full")
-    assert order.waiting
-    assert not order.pending
-    # Providers from before places send no delivery: nothing waits.
-    older = provider.order("o-5", "new", "completed", planId="pro")
-    del older["delivery"], older["deliveryReason"]
-    provider.answer("orders", 200, {"items": [older], "total": 1})
-    [plain] = run(lambda: client.orders(provider.base, session.token, 5))
-    assert (plain.delivery, plain.waiting) == (None, False)
-
-
-def test_withdrawals_stay_out_of_orders(client: HttpProviderApi, provider: FakeProvider) -> None:
-    session = sign_in(client, provider)
-    withdrawal = provider.order("w-1", "withdrawal", "completed")
-    provider.answer("orders", 200, {"items": [withdrawal], "total": 1})
-    assert run(lambda: client.orders(provider.base, session.token, 5)) == ()
-
-
-@pytest.mark.parametrize("route", ["me", "subscriptions", "wallet", "orders"])
+@pytest.mark.parametrize("route", ["me", "subscriptions"])
 def test_a_session_that_ended(client: HttpProviderApi, provider: FakeProvider, route: str) -> None:
     session = sign_in(client, provider)
     provider.revoke()
     calls: dict[str, Callable[[], Coroutine[Any, Any, object]]] = {
         "me": lambda: client.account(provider.base, session.token),
         "subscriptions": lambda: client.subscriptions(provider.base, session.token),
-        "wallet": lambda: client.wallet(provider.base, session.token),
-        "orders": lambda: client.orders(provider.base, session.token, 5),
     }
     error = failure(calls[route])
     assert error.code == types.PROVIDER_SIGN_IN_REQUIRED
@@ -652,8 +572,8 @@ def test_a_disabled_account_on_billing(client: HttpProviderApi, provider: FakePr
     provider.fail("subscriptions", 403, "FORBIDDEN")
     error = failure(lambda: client.subscriptions(provider.base, session.token))
     assert error.code == types.PROVIDER_ACCOUNT_DISABLED
-    provider.fail("wallet", 403, "CROSS_SITE_REQUEST")
-    assert failure(lambda: client.wallet(provider.base, session.token)).code == (
+    provider.fail("subscription", 403, "CROSS_SITE_REQUEST")
+    assert failure(lambda: client.subscription(provider.base, session.token, 7)).code == (
         types.PROVIDER_BAD_RESPONSE
     )
 
@@ -789,9 +709,6 @@ def test_the_token_goes_to_the_origin_only(
     subscriptions = run(lambda: client.subscriptions(provider.base, session.token))
     run(lambda: client.subscription(provider.base, session.token, 7))
     run(lambda: client.config(provider.base, session.token, 7))
-    run(lambda: client.wallet(provider.base, session.token))
-    run(lambda: client.plans(provider.base, session.token))
-    run(lambda: client.orders(provider.base, session.token, 5))
     mirror = subscriptions[0].urls[1]
     assert mirror.startswith(elsewhere.base)
     failure(lambda: client.link(mirror))  # the mirror knows no such token
@@ -800,15 +717,7 @@ def test_the_token_goes_to_the_origin_only(
     assert [r.route for r in elsewhere.requests] == ["link"]
     assert all(r.header("authorization") is None for r in elsewhere.requests)
     bearers = {r.route for r in provider.requests if r.bearer is not None}
-    assert bearers == {
-        "subscriptions",
-        "subscription",
-        "config",
-        "wallet",
-        "plans",
-        "orders",
-        "sign_out",
-    }
+    assert bearers == {"subscriptions", "subscription", "config", "sign_out"}
     for request in provider.requests:
         assert request.header("cookie") is None
         assert request.bearer in (None, session.token)
@@ -841,8 +750,8 @@ def test_server_errors_are_unreachable(
     client: HttpProviderApi, provider: FakeProvider, status: int
 ) -> None:
     session = sign_in(client, provider)
-    provider.answer("wallet", status, b"<html>bad gateway</html>")
-    error = failure(lambda: client.wallet(provider.base, session.token))
+    provider.answer("me", status, b"<html>bad gateway</html>")
+    error = failure(lambda: client.account(provider.base, session.token))
     assert error.code == types.PROVIDER_UNREACHABLE
     assert error.message == f"HTTP {status}"
 
@@ -866,8 +775,8 @@ def test_an_unreachable_provider(client: HttpProviderApi) -> None:
 def test_answers_over_the_json_limit(client: HttpProviderApi, provider: FakeProvider) -> None:
     session = sign_in(client, provider)
     padding = b" " * types.MAX_JSON_BYTES
-    provider.answer("wallet", 200, b'{"currency": "CNY"}' + padding)
-    error = failure(lambda: client.wallet(provider.base, session.token))
+    provider.answer("me", 200, b'{"id": "user-1"}' + padding)
+    error = failure(lambda: client.account(provider.base, session.token))
     assert error.code == types.PROVIDER_BAD_RESPONSE
     provider.answer("site", 200, b'{"name": "x"}' + padding)
     assert failure(lambda: client.site(provider.base)).code == types.PROVIDER_NOT_OPENWEIR
@@ -876,8 +785,8 @@ def test_answers_over_the_json_limit(client: HttpProviderApi, provider: FakeProv
 def test_answers_that_are_no_json(client: HttpProviderApi, provider: FakeProvider) -> None:
     session = sign_in(client, provider)
     for body in (b"<html></html>", b"[" * 100_000, b"\xff\xfe"):
-        provider.answer("wallet", 200, body)
-        error = failure(lambda: client.wallet(provider.base, session.token))
+        provider.answer("me", 200, body)
+        error = failure(lambda: client.account(provider.base, session.token))
         assert error.code == types.PROVIDER_BAD_RESPONSE
         assert_clean(error, session.token)
 
@@ -887,11 +796,11 @@ def test_the_api_message_is_never_used(client: HttpProviderApi, provider: FakePr
     echo what was sent."""
     session = sign_in(client, provider)
     provider.answer(
-        "wallet",
+        "me",
         400,
         {"code": "bad code with https://evil.example", "message": session.token},
     )
-    error = failure(lambda: client.wallet(provider.base, session.token))
+    error = failure(lambda: client.account(provider.base, session.token))
     assert error.message == "HTTP 400"
     assert_clean(error, session.token, "evil")
 
@@ -923,10 +832,6 @@ def test_user_center_links() -> None:
     assert web.home(base) == "https://example.com/"
     assert web.renew(base, 7) == "https://example.com/subscription?id=7"
     assert web.plans(base) == "https://example.com/plans"
-    assert web.checkout(base, "pro", "month") == "https://example.com/plans?checkout=pro:month"
-    assert web.checkout(base, "pro") == "https://example.com/plans?checkout=pro"
-    assert web.wallet(base) == "https://example.com/wallet"
-    assert web.orders(base) == "https://example.com/orders"
     assert web.security(base) == "https://example.com/settings/security"
     assert web.devices(base) == "https://example.com/settings/devices"
     assert web.plans("http://127.0.0.1:8787") == "http://127.0.0.1:8787/plans"
@@ -934,16 +839,9 @@ def test_user_center_links() -> None:
 
 def test_user_center_links_stay_on_the_origin() -> None:
     base = "https://example.com"
-    link = web.checkout(base, "pro&next=https://evil.example/#", "month/../x")
-    assert link.startswith("https://example.com/plans?checkout=")
-    assert "&" not in link
-    assert "#" not in link
-    assert "/" not in link.removeprefix("https://example.com/plans")
     for bad_origin in ("https://example.com/path", "http://example.com", "example.com"):
         with pytest.raises(ProviderError):
             web.plans(bad_origin)
     for bad_id in (0, -1, True):
         with pytest.raises(ValueError, match="positive"):
             web.renew(base, bad_id)
-    with pytest.raises(ValueError, match="plan id"):
-        web.checkout(base, "")

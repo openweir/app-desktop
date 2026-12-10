@@ -266,25 +266,22 @@ def test_a_link_fills_in_the_import_form(qtbot: QtBot, built: ViewModels, scheme
     assert not built.profiles.property("hasError")
 
 
-def test_a_provider_link_opens_the_sign_in_dialog_filled_in(
-    qtbot: QtBot, built: ViewModels
-) -> None:
+def test_a_provider_link_opens_the_sign_in_steps_filled_in(qtbot: QtBot, built: ViewModels) -> None:
     shown: list[bool] = []
     built.desktop.showWindowRequested.connect(lambda: shown.append(True))
     sign_in = built.provider_sign_in
-    page = built.shell.currentPage
     with qtbot.waitSignal(sign_in.openRequested):
         built.open_link("openweir://provider?url=https%3A%2F%2Fexample.com%2F")
     assert shown == [True]
     assert sign_in.property("active")
     assert sign_in.property("step") == "address"
     assert sign_in.property("address") == "https://example.com"
-    # Over the page that shows; the import form stays as it was.
-    assert built.shell.currentPage == page
+    # On the 账号 page, whose steps they are; the import form stays as it was.
+    assert built.shell.currentPage == "accounts"
     assert built.profiles.property("prefillUrl") == ""
     assert not built.profiles.property("hasError")
 
-    # A second link while the dialog waits on its address takes that one.
+    # A second link while the steps wait on the address takes that one.
     built.open_link("openweir://provider?url=https%3A%2F%2Fother.example.com")
     assert sign_in.property("address") == "https://other.example.com"
     sign_in.cancel()

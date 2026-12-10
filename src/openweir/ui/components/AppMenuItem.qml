@@ -14,10 +14,10 @@ MenuItem {
     property bool separatorBefore
     readonly property int separatorSpace: separatorBefore ? 2 * Theme.space1 + 1 : 0
 
-    implicitHeight: Theme.controlSm + separatorSpace
+    implicitHeight: Theme.menuItemHeight + separatorSpace
     height: visible ? implicitHeight : 0  // a hidden item leaves no gap in the menu
-    leftPadding: Theme.space2 + 14 + Theme.space2
-    rightPadding: Theme.space2
+    leftPadding: 10 + 14 + 4
+    rightPadding: 10
     topPadding: separatorSpace
     bottomPadding: 0
     topInset: separatorSpace
@@ -30,7 +30,7 @@ MenuItem {
         visible: item.checkable && item.checked
         name: "check"
         size: 14
-        color: Theme.primary
+        color: item.highlighted ? Theme.textOnPrimary : Theme.text
     }
 
     arrow: null
@@ -42,7 +42,7 @@ MenuItem {
             Layout.fillWidth: true
             text: item.text
             role: Theme.type.bodySm
-            color: item.destructive ? Theme.danger : Theme.text
+            color: item.highlighted ? Theme.textOnPrimary : item.destructive ? Theme.dangerText : Theme.text
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
         }
@@ -51,14 +51,14 @@ MenuItem {
             visible: item.note !== ""
             text: item.note
             role: Theme.type.caption
-            color: Theme.textMuted
+            color: item.highlighted ? Qt.alpha(Theme.textOnPrimary, 0.75) : Theme.textTertiary
             verticalAlignment: Text.AlignVCenter
         }
     }
 
     background: Rectangle {
-        radius: Theme.radiusXs
-        color: item.highlighted ? Theme.surfaceSelected : "transparent"
+        radius: Theme.radiusSm
+        color: item.highlighted ? Theme.menuSelected : "transparent"
     }
 
     Rectangle {

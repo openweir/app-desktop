@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 import shiboken6
 from PySide6.QtCore import QEvent, QMetaObject, QObject, QRectF, Qt
-from PySide6.QtGui import QAccessible, QImage, QPlatformSurfaceEvent
-from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtGui import QAccessible, QColor, QImage, QPlatformSurfaceEvent
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from pytestqt.qtbot import QtBot
 
@@ -28,7 +28,16 @@ from openweir.viewmodels.composition import compose
 from tests.support.i18n import ui_language
 from tests.support.releases import offline_updater
 from tests.support.simulated import SimulatedFetcher, SimulatedHost, seed_profiles
-from tests.support.window import PAGES, Accessible, Loaded, accessible, every_item, kind, pages
+from tests.support.window import (
+    PAGES,
+    Accessible,
+    Loaded,
+    accessible,
+    every_item,
+    kind,
+    pages,
+    texts,
+)
 
 LINK = "https://sub.example.com/a"
 
@@ -65,7 +74,7 @@ class Surfaces(QObject):
 
 
 def shapes(item: QQuickItem) -> list[QQuickItem]:
-    """The shapes under ``item``, shown or not: Icon's, CaptionButtons' and TrafficChart's."""
+    """The shapes under ``item``, shown or not: Icon's, CaptionButtons' and WorldMap's."""
     return [found for found in every_item(item) if found.inherits("QQuickShape")]
 
 
@@ -90,6 +99,21 @@ def ink(image: QImage, item: QQuickItem) -> int:
     return sum(image.pixel(x, y) != corner for x in range(left, right) for y in range(top, bottom))
 
 
+def land_drawn(loaded: Loaded, world: QQuickItem) -> int:
+    """How many pixels of the map show its land's colour, in a grab of the window."""
+    context = QQmlEngine.contextForObject(loaded.window)
+    color, _ = QQmlExpression(context, loaded.window, "Theme.mapLand").evaluate()
+    image = loaded.window.grabWindow()
+    ratio = image.devicePixelRatio()
+    area = world.mapRectToScene(QRectF(0, 0, world.width(), world.height()))
+    left, top = round(area.left() * ratio), round(area.top() * ratio)
+    right, bottom = round(area.right() * ratio), round(area.bottom() * ratio)
+    fill = QColor(color).rgb()
+    return sum(
+        image.pixel(x, y) == fill for x in range(left, right, 4) for y in range(top, bottom, 4)
+    )
+
+
 CREATED = QPlatformSurfaceEvent.SurfaceEventType.SurfaceCreated
 DESTROYED = QPlatformSurfaceEvent.SurfaceEventType.SurfaceAboutToBeDestroyed
 # Windows keeps its native window, whose frame is set up once (desktop/titlebar.py).
@@ -104,15 +128,11 @@ def test_hidden_the_window_lets_its_pages_go_and_shows_them_as_they_were(
     in_the_tray(loaded)
     qtbot.waitUntil(lambda: view_models.overview.property("connected"))
 
-    # What the user leaves on the pages: a group, the import form half filled in, a tab.
-    shell.setPage("proxies")
-    qtbot.waitUntil(lambda: proxies.property("currentGroup") != "")
-    group = next(
-        row.name
-        for row in proxies.property("groups").rows
-        if not row.header and row.name != proxies.property("currentGroup")
-    )
-    proxies.selectGroup(group)
+    # What the user leaves on the pages: a group opened in the server panel, the import form
+    # half filled in, a tab.
+    qtbot.waitUntil(lambda: proxies.property("servers").rowCount() > 0)
+    group = "故障转移"
+    proxies.toggleGroup(group)
     shell.setPage("profiles")
     QMetaObject.invokeMethod(page(loaded, "ProfilesPage"), "openImport")
     loaded.type(qtbot, LINK)
@@ -144,8 +164,10 @@ def test_hidden_the_window_lets_its_pages_go_and_shows_them_as_they_were(
         lambda item: kind(item) == "AutoUpdateField" and item.isVisible()
     )
     assert restored_interval.property("intervalText") == "6"
-    shell.setPage("proxies")
-    assert proxies.property("currentGroup") == group
+    shell.setPage("home")
+    opened = [r.label for r in proxies.property("servers").rows if r.kind == "group" and r.expanded]
+    assert opened == ["节点选择", group]
+    assert "新加坡" in texts(loaded.item(lambda item: kind(item) == "ServerPanel"))
     assert loaded.warnings == []
 
 
@@ -163,21 +185,24 @@ def test_a_dialog_left_open_keeps_its_page(qtbot: QtBot, loaded: Loaded) -> None
     qtbot.waitUntil(lambda: dialog.property("opened"))
 
     drawn = shapes(window.contentItem())
-    (chart,) = [item for item in every_item(window.contentItem()) if kind(item) == "TrafficChart"]
-    chart_drawn = shapes(chart)
+    (world,) = [item for item in every_item(window.contentItem()) if kind(item) == "WorldMap"]
+    land = shapes(world)
 
     window.close()
     release(loaded)
     assert window.property("holdsPages")
     assert shiboken6.isValid(profiles)
-    # The pages it keeps draw their shapes anew too, the overview's traffic lines among them.
+    # The pages it keeps draw their shapes anew too, the home map's land among them.
     assert renewed(drawn, shapes(window.contentItem()))
-    assert renewed(chart_drawn, shapes(chart))
+    assert renewed(land, shapes(world))
     loaded.view_models.desktop.showWindow()
     assert dialog.property("opened")
 
     QMetaObject.invokeMethod(dialog, "close")
     qtbot.waitUntil(lambda: not dialog.property("visible"))
+    # The new land draws.
+    loaded.view_models.shell.setPage("home")
+    assert land_drawn(loaded, world)
     window.close()
     release(loaded)
     assert not window.property("holdsPages")
@@ -193,27 +218,31 @@ def style(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> st
 
 
 @pytest.mark.usefixtures("screen_reader")
-def test_the_sidebar_and_the_caption_buttons_draw_their_shapes_anew(
+def test_the_rail_and_the_caption_buttons_draw_their_shapes_anew(
     qtbot: QtBot, style: str, loaded: Loaded
 ) -> None:
     """Issue #45: once the window gave its graphics back, Qt Quick's curve renderer drew nothing
-    with the shapes the window keeps, the sidebar's mark and tabs and Windows' caption buttons.
-    The window makes them again. The offscreen platform draws with the software scene graph,
-    which would draw the old shapes too: here they must be new ones, and draw."""
+    with the shapes the window keeps, the rail's tabs and Windows' caption buttons and title
+    row. The window makes them again. The offscreen platform draws with the software scene
+    graph, which would draw the old shapes too: here they must be new ones, and draw."""
     view_models, window = loaded.view_models, loaded.window
     desktop = view_models.desktop
     in_the_tray(loaded)
     desktop._windows = style == WINDOWS  # which keeps its native window (desktop/memory.py)
-    qtbot.waitUntil(lambda: view_models.overview.property("connected"))  # every page's tab
-    sidebar = loaded.item(lambda item: kind(item) == "Sidebar")
+    qtbot.waitUntil(lambda: view_models.overview.property("connected"))
+    rail = loaded.item(lambda item: kind(item) == "Sidebar")
     (buttons,) = [
         item for item in every_item(window.contentItem()) if kind(item) == "CaptionButtons"
     ]
-    icons = [item for item in every_item(sidebar) if kind(item) == "Icon"]
-    assert len(icons) == 8  # the mark and seven tabs
+    (title_row,) = [
+        item for item in every_item(window.contentItem()) if kind(item) == "WindowsTitleRow"
+    ]
+    icons = [item for item in every_item(rail) if kind(item) == "Icon"]
+    tabs = [item for item in every_item(rail) if kind(item) == "NavItem"]
+    assert len(icons) == len(tabs) == view_models.shell.property("pages").rowCount()  # one each
     if style == WINDOWS:
         icons += buttons.childItems()
-    tabs = [item for item in every_item(sidebar) if kind(item) == "NavItem"]
+        icons += [item for item in every_item(title_row) if kind(item) == "Icon"]  # the mark
 
     def told() -> list[tuple[Accessible, int]]:
         """What a screen reader is told of each tab, and how many parts it reads in it."""
@@ -227,11 +256,11 @@ def test_the_sidebar_and_the_caption_buttons_draw_their_shapes_anew(
     surfaces = Surfaces(window)
 
     for _ in range(3):
-        before = shapes(sidebar) + shapes(buttons)
+        before = shapes(rail) + shapes(buttons) + shapes(title_row)
         surfaces.events.clear()
         window.close()
         release(loaded)
-        assert renewed(before, shapes(sidebar) + shapes(buttons))
+        assert renewed(before, shapes(rail) + shapes(buttons) + shapes(title_row))
         qtbot.waitUntil(partial(gone, before))  # once the event loop deletes them
         assert surfaces.events == ([] if style == WINDOWS else [DESTROYED])
 

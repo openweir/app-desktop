@@ -182,7 +182,6 @@ def test_update_from_check_to_install(
     settle(qtbot, about, "ready")
     assert prop(about, "updateStatus") == "1.1.0 已下载并通过校验"
     assert prop(about, "updateButton") == "打开安装包…"
-    assert prop(about, "downloadProgress") == 1.0
 
     with (
         qtbot.assertNotEmitted(built.desktop.quitRequested),
@@ -571,7 +570,7 @@ def test_the_ui_started_after_the_helper_opens_on_the_settings(
             view_models.shutdown()
             store.close()
 
-    assert shown(None) == "overview"
+    assert shown(None) == "home"
     assert shown(3) == "settings"
 
 

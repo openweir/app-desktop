@@ -13,12 +13,12 @@ Two interfaces split the work:
                      beyond a sign-in flow's cookies; it never stores anything.
     AccountsService  what the view models call (models/library/accounts.py): sign-in, the
                      provider records and tokens, syncing subscriptions into profiles, fetching
-                     a provider profile's config, and billing for the account page.
+                     a provider profile's config, and auto-renew.
 
 Names in the docstrings in ``backquotes`` are the API's JSON names. Times arrive as ISO 8601
 strings and are unix seconds here; JSON ``null`` becomes None, or "" for text that is only
-shown. Money is an integer of the currency's minor units (``Currency.digits`` places).
-Traffic is bytes.
+shown. Traffic is bytes. The wallet, the plans on sale and the orders are not read: the app
+sells nothing, and they are in the user center (D58).
 
 Secrets never leave memory except into the credential store: a session's token, a two-factor
 challenge's cookies and a subscription's link stay out of ``repr``, of ``RemoteSubscription.
@@ -82,30 +82,6 @@ ACCESS_APP = "app"  # only GET /api/v1/app/proxy/subscriptions/{id}/config, sign
 RESET_PURCHASE_DAY = "purchase_day"  # traffic starts over monthly from periodStart's day
 RESET_MONTH_START = "month_start"  # on the 1st, in the provider's time zone
 RESET_NONE = "none"
-
-# -- plan kinds and periods: PublicPlan ``kind``, Price ``period`` ---------------------------------
-PLAN_SUBSCRIPTION = "subscription"
-PLAN_TRAFFIC_PACK = "traffic_pack"  # adds traffic to a subscription; priced one_time
-PERIOD_MONTH = "month"  # 月付
-PERIOD_QUARTER = "quarter"  # 季付
-PERIOD_HALF_YEAR = "half_year"  # 半年付
-PERIOD_YEAR = "year"  # 年付
-PERIOD_ONE_TIME = "one_time"  # 一次性
-
-# -- orders: OrderSummary ``kind`` and ``status`` --------------------------------------------------
-ORDER_NEW = "new"
-ORDER_RENEW = "renew"
-ORDER_CHANGE = "change"
-ORDER_TRAFFIC_PACK = "traffic_pack"
-ORDER_TOPUP = "topup"
-ORDER_WITHDRAWAL = "withdrawal"
-ORDER_PENDING = "pending"  # waiting for payment: 去支付 opens /orders
-ORDER_COMPLETED = "completed"
-ORDER_CANCELLED = "cancelled"
-ORDER_REFUNDED = "refunded"
-# OrderSummary ``delivery``: plans whose servers have a limited number of places
-DELIVERY_WAITING = "waiting"  # 已付款待分配: paid, no server yet; opens by itself, never pay again
-DELIVERY_ALLOCATED = "allocated"
 
 # -- RemoteSubscription.condition, what the app shows of a subscription ---------------------------
 CONDITION_ACTIVE = "active"  # 有效
@@ -469,101 +445,6 @@ class RemoteSubscription:
         return cls(**{k: v for k, v in data.items() if k in known})
 
 
-@dataclass(frozen=True)
-class Level:
-    """A wallet's ``level`` or ``nextLevel``: the discount the provider gives by spending."""
-
-    id: str  # ``id``
-    name: str  # ``name`` in the request's language
-    discount_percent: int = 0  # ``discountPercent``
-    min_spent: int | None = None  # ``minSpent``, minor units; None: not used
-    min_days: int | None = None  # ``minDays``, paid days; None: not used
-
-
-@dataclass(frozen=True)
-class Wallet:
-    """GET /api/v1/app/billing/wallet. Never stored: read each time the account page shows."""
-
-    currency: str  # ``currency``, ISO 4217; format with Site.currency when the codes match
-    balance: int = 0  # ``balance``, minor units
-    points: int = 0  # ``points``
-    commission: int = 0  # ``commission``, minor units
-    total_spent: int = 0  # ``totalSpent``, minor units
-    paid_days: int = 0  # ``paidDays``
-    level: Level | None = None  # ``level``
-    next_level: Level | None = None  # ``nextLevel``; None at the top or under an admin's level
-    user_id: str = ""  # ``userId``; must equal the signed-in Account.id
-
-
-@dataclass(frozen=True)
-class Price:
-    """One of a plan's ``prices``."""
-
-    period: str  # ``period``: PERIOD_MONTH … PERIOD_ONE_TIME
-    amount: int  # ``amount``, minor units of the plan's currency
-
-
-@dataclass(frozen=True)
-class PublicPlan:
-    """A plan on sale: an item of ``plans`` in GET /api/v1/app/billing/plans (public; signed
-    in, the provider adds plans for the user's level). Never stored."""
-
-    id: str  # ``id``; 选购 opens /plans?checkout=<id>:<period>
-    kind: str  # ``kind``: PLAN_SUBSCRIPTION or PLAN_TRAFFIC_PACK
-    name: str  # ``name`` in the request's language
-    currency: str  # the answer's ``currency``, ISO 4217
-    prices: tuple[Price, ...] = ()  # ``prices``
-    description: str = ""  # ``description``; null is ""
-    # ``trafficBytes`` per period, or what a traffic pack adds; None is unlimited.
-    traffic_bytes: int | None = None
-    speed_limit: int = 0  # ``speedLimit`` in Mbps; 0 is unlimited
-    device_limit: int = 0  # ``deviceLimit``; 0 is unlimited
-    reset_mode: str = RESET_PURCHASE_DAY  # ``resetMode``
-    tags: tuple[str, ...] = ()  # ``tags``
-    sold_out: bool = False  # ``soldOut``
-
-
-@dataclass(frozen=True)
-class OrderSummary:
-    """An item of ``items`` in GET /api/v1/app/billing/orders (newest first). Never stored."""
-
-    id: str  # ``id``, the order number
-    kind: str  # ``kind``: ORDER_NEW … ORDER_WITHDRAWAL
-    status: str  # ``status``: ORDER_PENDING … ORDER_REFUNDED
-    currency: str  # ``currency``, ISO 4217
-    amount: int  # ``amount``: left to pay through a payment channel, minor units
-    created_at: float  # ``createdAt``
-    price: int = 0  # ``price``: the list price (a top-up: the amount added)
-    discount: int = 0  # ``discount``: the level's and a coupon's, minor units
-    credit: int = 0  # ``credit``: what is left of the plan changed from, minor units
-    paid_amount: int = 0  # ``paidAmount``
-    plan_id: str | None = None  # ``planId``
-    plan_name: str = ""  # ``planName``; null (top-ups) is ""
-    period: str | None = None  # ``period``
-    subscription_id: int | None = None  # ``subscriptionId``
-    expires_at: float | None = None  # ``expiresAt``: an unpaid order is cancelled then
-    paid_at: float | None = None  # ``paidAt``
-    delivery: str | None = None  # ``delivery``: DELIVERY_WAITING, DELIVERY_ALLOCATED or null
-    # ``deliveryReason``, why it waits: full, no_candidates, account_exhausted or stopped
-    delivery_reason: str | None = None
-
-    @property
-    def pending(self) -> bool:
-        return self.status == ORDER_PENDING
-
-    @property
-    def waiting(self) -> bool:
-        """Paid for a plan whose servers are all taken: completed, but nothing opened yet. It opens
-        by itself when a place frees up and its term starts then."""
-        return self.status == ORDER_COMPLETED and self.delivery == DELIVERY_WAITING
-
-    @property
-    def total(self) -> int:
-        """What the order costs, however it is paid (balance, points or a payment channel),
-        as the user center's order list shows it."""
-        return max(0, self.price - self.discount - self.credit)
-
-
 # -- what AccountsService answers ----------------------------------------------------------------
 @dataclass(frozen=True)
 class AccountSummary:
@@ -681,19 +562,6 @@ class ProviderApi(Protocol):
     ) -> RemoteSubscription:
         """PATCH /api/v1/app/billing/subscriptions/{id} ``{autoRenew}``; the answer has no
         ``subscriptionAccess`` (``access`` is "") and may have no links."""
-        ...
-
-    async def wallet(self, origin: str, token: str) -> Wallet:
-        """GET /api/v1/app/billing/wallet."""
-        ...
-
-    async def plans(self, origin: str, token: str | None) -> tuple[PublicPlan, ...]:
-        """GET /api/v1/app/billing/plans, with the token when there is one."""
-        ...
-
-    async def orders(self, origin: str, token: str, limit: int) -> tuple[OrderSummary, ...]:
-        """GET /api/v1/app/billing/orders?page=1&pageSize=<limit>, newest first; withdrawals
-        left out."""
         ...
 
     async def config(self, origin: str, token: str, remote_id: int) -> Download:
@@ -824,18 +692,6 @@ class AccountsService(Protocol):
                                                 without one
 
         The codes in KEEPS_CONFIG keep the last config."""
-        ...
-
-    async def wallet(self, provider_id: str) -> Wallet:
-        """Read each time; never stored."""
-        ...
-
-    async def plans(self, provider_id: str) -> tuple[PublicPlan, ...]:
-        """Read each time; never stored."""
-        ...
-
-    async def orders(self, provider_id: str, limit: int = 5) -> tuple[OrderSummary, ...]:
-        """The latest orders, newest first. Read each time; never stored."""
         ...
 
     async def set_auto_renew(

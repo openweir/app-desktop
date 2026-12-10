@@ -18,6 +18,10 @@ ScrollView {
     // The 备份与同步 group.
     required property BackupViewModel backup
     required property SystemExtensionViewModel systemExtension
+    // The service's state and versions, in the 关于 group.
+    required property ShellViewModel shell
+    // The tab shown (DESIGN.md "设置页"): general, connection or advanced.
+    property string tab: "general"
 
     contentWidth: availableWidth
     clip: true
@@ -37,7 +41,29 @@ ScrollView {
             Layout.rightMargin: Theme.pageX
             title: qsTr("设置")
             detail: page.settings.error
-            detailColor: Theme.danger
+            detailColor: Theme.dangerText
+
+            SegmentedControl {
+                options: [
+                    {
+                        "value": "general",
+                        "label": qsTr("通用")
+                    },
+                    {
+                        "value": "connection",
+                        "label": qsTr("连接")
+                    },
+                    {
+                        "value": "advanced",
+                        "label": qsTr("高级")
+                    }
+                ]
+                current: page.tab
+                accessibleName: qsTr("设置")
+                segmentRole: Accessible.PageTab
+                Accessible.role: Accessible.PageTabList
+                onPicked: value => page.tab = value
+            }
         }
 
         GridLayout {
@@ -60,10 +86,11 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    visible: page.tab === "connection"
                     spacing: Theme.space2
 
-                    // What the overview's 连接 switch takes over (D26), as far as the host
-                    // does (OverviewViewModel.takeover).
+                    // What connecting from the home takes over (D26), as far as the host does
+                    // (OverviewViewModel.takeover).
                     RowLayout {
                         Layout.fillWidth: true
 
@@ -196,7 +223,7 @@ ScrollView {
                                 Layout.fillWidth: true
                                 text: page.overview.switchError
                                 role: Theme.type.caption
-                                color: Theme.danger
+                                color: Theme.dangerText
                                 wrapMode: Text.Wrap
                             }
                         }
@@ -218,7 +245,7 @@ ScrollView {
                                     visible: text !== ""
                                     text: page.settings.stackError
                                     role: Theme.type.caption
-                                    color: Theme.danger
+                                    color: Theme.dangerText
                                     wrapMode: Text.Wrap
                                 }
                             }
@@ -282,7 +309,7 @@ ScrollView {
                                     visible: text !== ""
                                     text: page.settings.portError
                                     role: Theme.type.caption
-                                    color: Theme.danger
+                                    color: Theme.dangerText
                                     wrapMode: Text.Wrap
                                 }
                             }
@@ -324,7 +351,7 @@ ScrollView {
                                     visible: text !== ""
                                     text: page.settings.lanError !== "" ? page.settings.lanError : page.settings.allowLan ? qsTr("同一网络的设备可以使用混合端口") : ""
                                     role: Theme.type.caption
-                                    color: page.settings.lanError !== "" ? Theme.danger : Theme.warning
+                                    color: page.settings.lanError !== "" ? Theme.dangerText : Theme.warningText
                                     wrapMode: Text.Wrap
                                 }
                             }
@@ -342,6 +369,7 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    visible: page.tab === "general"
                     spacing: Theme.space2
 
                     SectionLabel {
@@ -385,6 +413,7 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    visible: page.tab === "advanced"
                     spacing: Theme.space2
 
                     SectionLabel {
@@ -412,7 +441,7 @@ ScrollView {
                                     visible: text !== ""
                                     text: page.backup.exportStatus
                                     role: Theme.type.caption
-                                    color: page.backup.exportFailed ? Theme.danger : Theme.textMuted
+                                    color: page.backup.exportFailed ? Theme.dangerText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }
@@ -448,7 +477,7 @@ ScrollView {
                                     visible: text !== ""
                                     text: page.backup.restoreStatus
                                     role: Theme.type.caption
-                                    color: page.backup.restoreFailed ? Theme.danger : Theme.textMuted
+                                    color: page.backup.restoreFailed ? Theme.dangerText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }
@@ -488,7 +517,7 @@ ScrollView {
                                     Layout.fillWidth: true
                                     text: page.backup.icloudStatus
                                     role: Theme.type.caption
-                                    color: page.backup.icloudWarning ? Theme.warning : Theme.textMuted
+                                    color: page.backup.icloudWarning ? Theme.warningText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }
@@ -542,7 +571,7 @@ ScrollView {
                                     Layout.fillWidth: true
                                     text: page.backup.googleStatus
                                     role: Theme.type.caption
-                                    color: page.backup.googleWarning ? Theme.warning : Theme.textMuted
+                                    color: page.backup.googleWarning ? Theme.warningText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }
@@ -608,6 +637,7 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    visible: page.tab === "connection"
                     spacing: Theme.space2
 
                     SectionLabel {
@@ -655,6 +685,7 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    visible: page.tab === "general"
                     spacing: Theme.space2
 
                     SectionLabel {
@@ -735,7 +766,7 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: page.systemExtension.available
+                    visible: page.tab === "advanced" && page.systemExtension.available
                     spacing: Theme.space2
 
                     SectionLabel {
@@ -762,8 +793,8 @@ ScrollView {
                                     Layout.fillWidth: true
                                     text: page.systemExtension.detail
                                     role: Theme.type.caption
-                                    color: page.systemExtension.state === "failed" ? Theme.danger
-                                        : ["pending", "busy", "connection_busy"].includes(page.systemExtension.state) ? Theme.warning : Theme.textMuted
+                                    color: page.systemExtension.state === "failed" ? Theme.dangerText
+                                        : ["pending", "busy", "connection_busy"].includes(page.systemExtension.state) ? Theme.warningText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }
@@ -785,6 +816,7 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    visible: page.tab === "general"
                     spacing: Theme.space2
 
                     SectionLabel {
@@ -794,8 +826,40 @@ ScrollView {
                     Group {
                         Layout.fillWidth: true
 
+                        // The background service, and the core's and the protocol's versions.
                         GroupRow {
                             divider: false
+                            verticalPadding: Theme.space2
+                            Accessible.role: Accessible.Grouping
+                            Accessible.name: qsTr("服务状态")
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                RowLayout {
+                                    spacing: Theme.space2
+
+                                    StatusDot {
+                                        running: page.shell.serviceAvailable
+                                    }
+
+                                    AccessibleText {
+                                        text: page.shell.serviceText
+                                    }
+                                }
+
+                                AccessibleText {
+                                    Layout.fillWidth: true
+                                    text: page.shell.serviceDetail
+                                    role: Theme.type.caption
+                                    color: Theme.textSecondary
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+
+                        GroupRow {
                             verticalPadding: Theme.space2
 
                             ColumnLayout {
@@ -812,7 +876,7 @@ ScrollView {
                                     visible: text !== ""
                                     text: page.about.updateStatus
                                     role: Theme.type.caption
-                                    color: page.about.updateFailed ? Theme.danger : Theme.textMuted
+                                    color: page.about.updateFailed ? Theme.dangerText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }
@@ -820,7 +884,8 @@ ScrollView {
 
                             AccessibleText {
                                 text: page.about.version
-                                role: Theme.type.dataMd
+                                role: Theme.type.bodyMd
+                                tabular: true
                                 color: Theme.textSecondary
                                 Accessible.name: qsTr("版本 %1").arg(text)
                             }
@@ -895,7 +960,8 @@ ScrollView {
 
                                 AccessibleText {
                                     text: aboutRow.modelData.value
-                                    role: Theme.type.dataMd
+                                    role: Theme.type.bodyMd
+                                    tabular: true
                                     color: Theme.textSecondary
                                     Accessible.name: aboutRow.modelData.label + " " + text
                                 }
@@ -948,7 +1014,7 @@ ScrollView {
                                     Layout.fillWidth: true
                                     text: page.about.diagnosticsStatus
                                     role: Theme.type.caption
-                                    color: page.about.diagnosticsFailed ? Theme.danger : Theme.textMuted
+                                    color: page.about.diagnosticsFailed ? Theme.dangerText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }
@@ -980,7 +1046,7 @@ ScrollView {
                                     Layout.fillWidth: true
                                     text: page.about.crashesStatus
                                     role: Theme.type.caption
-                                    color: page.about.crashesFailed ? Theme.danger : Theme.textMuted
+                                    color: page.about.crashesFailed ? Theme.dangerText : Theme.textMuted
                                     wrapMode: Text.Wrap
                                     Accessible.role: Accessible.StatusBar
                                 }

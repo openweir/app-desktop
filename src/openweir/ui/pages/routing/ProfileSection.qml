@@ -86,7 +86,7 @@ ColumnLayout {
         visible: text !== ""
         text: profilePane.routing.transfer.error
         role: Theme.type.caption
-        color: Theme.danger
+        color: Theme.dangerText
         wrapMode: Text.Wrap
     }
 

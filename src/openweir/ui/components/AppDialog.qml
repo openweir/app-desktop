@@ -53,7 +53,10 @@ Dialog {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    padding: Theme.space5
+    topPadding: 18
+    bottomPadding: 18
+    leftPadding: Theme.space5
+    rightPadding: Theme.space5
     header: null
     footer: null
 
@@ -114,7 +117,7 @@ Dialog {
         UiText {
             Layout.fillWidth: true
             text: dialog.title
-            role: Theme.type.bodyMdStrong
+            role: Theme.type.title
             elide: Text.ElideMiddle
             Accessible.role: Accessible.Heading
             Accessible.name: text
@@ -125,8 +128,8 @@ Dialog {
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.topMargin: Theme.space2
-            spacing: Theme.space2
+            Layout.topMargin: Theme.space3
+            spacing: Theme.space3
         }
 
         RowLayout {
@@ -156,14 +159,15 @@ Dialog {
     background: Item {
         OverlayShadow {
             anchors.fill: parent
+            radius: Theme.radiusSheet
         }
 
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radiusMd
+            radius: Theme.radiusSheet
             color: Theme.surface
-            border.width: 1
-            border.color: Theme.border
+            border.width: 0.5
+            border.color: Theme.overlayLine
         }
     }
 

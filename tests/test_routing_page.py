@@ -15,7 +15,7 @@ def offset(view: QQuickItem) -> float:
     return view.property("contentY") - view.property("originY")
 
 
-@pytest.mark.parametrize("narrow", [False, True], ids=["side-by-side", "stacked"])
+@pytest.mark.parametrize("narrow", [False, True], ids=["default", "minimum"])
 def test_profile_groups_and_rules_scroll_independently(
     qtbot: QtBot, loaded: Loaded, monkeypatch: pytest.MonkeyPatch, narrow: bool
 ) -> None:
@@ -46,12 +46,14 @@ def test_profile_groups_and_rules_scroll_independently(
     header = loaded.item(lambda item: item.property("text") == "匹配")
     assert loaded.on_screen(search)
     assert loaded.on_screen(header)
-    if narrow:
-        assert top(group_list) + group_list.height() < top(rule_list)
-    else:
-        assert top(group_list) + group_list.height() == pytest.approx(
-            top(rule_list) + rule_list.height()
-        )
+    # Side by side down to the narrowest window, which the rail leaves room for.
+    assert top(group_list) + group_list.height() == pytest.approx(
+        top(rule_list) + rule_list.height()
+    )
+    assert (
+        group_list.mapToScene(QPointF(group_list.width(), 0)).x()
+        < rule_list.mapToScene(QPointF()).x()
+    )
     assert 0 < len(find_all(rule_list, lambda item: bool(item.property("match")))) < 40
 
     fixed = (top(search), top(header))

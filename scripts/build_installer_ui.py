@@ -63,7 +63,7 @@ def theme_header() -> str:
         ("Width", "installer-width"),
         ("Height", "installer-height"),
         ("Margin", "6"),
-        ("ButtonHeight", "control-sm"),
+        ("ButtonHeight", "control-lg"),
     ):
         value = str(
             design["spacing"].get(

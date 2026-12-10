@@ -5,8 +5,10 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from openweir.host import geo_categories
-from openweir.models import services
+from openweir.models import regions, services
 from openweir.models.regions import CODES, OTHER, REGIONS
 from openweir.models.services import CATEGORIES, GEOIP, GEOSITE, SERVICES
 
@@ -84,3 +86,40 @@ def test_regions_follow_the_core_table() -> None:
             for message in context.findall("message"):
                 english[message.findtext("source")] = message.findtext("translation")
     assert [english[REGIONS[code]] for code in CODES] == [en for _, _, en in table]
+
+
+def test_region_patterns_follow_the_core_table() -> None:
+    """The UI finds a node's region as the core does: regions.go's patterns, in its order."""
+    source = REGIONS_GO.read_text(encoding="utf-8")
+    patterns = {}
+    for code, expression in re.findall(
+        r'Code: "([A-Z]{2})",.*?Pattern: ((?:`[^`]*`|code\("[^"]*"\)|\s|\+)+)', source, re.S
+    ):
+        parts = re.findall(r'`([^`]*)`|code\("([^"]*)"\)', expression)
+        patterns[code] = "".join(
+            raw or rf"(?<![A-Za-z])(?:{alternatives})(?![A-Za-z])" for raw, alternatives in parts
+        )
+    assert list(patterns) == [code for code in CODES if code != OTHER]
+    assert patterns == regions.PATTERNS
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("🇯🇵 东京 03", "JP"),
+        ("HK01", "HK"),
+        ("中国香港 IPLC", "HK"),
+        ("印度尼西亚 01", "ID"),
+        ("Los Angeles 01", "US"),
+        ("RUSSIA", "RU"),
+        ("plus", OTHER),
+        ("剩余 12 GB", OTHER),
+        ("CN2 GIA", OTHER),
+    ],
+)
+def test_region_of_a_node_name(name: str, code: str) -> None:
+    assert regions.region_of(name) == code
+
+
+def test_every_region_has_a_place_on_the_map() -> None:
+    assert set(regions.PLACES) == set(CODES) - {OTHER}

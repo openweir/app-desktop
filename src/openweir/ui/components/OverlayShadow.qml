@@ -1,17 +1,25 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// overlay-shadow (DESIGN.md "Elevation & Depth"): 0 4px 16px in shadow-overlay, under a
-// menu, popover or dialog. A CSS blur of 16px is a Gaussian with sigma 8px; eight rings at
-// its quantiles, each a share of the colour's alpha, approximate it without a shader effect.
+// A soft shadow without a shader effect (DESIGN.md "Elevation & Depth"): overlay-shadow under a
+// menu, popover or dialog by default, or the connection card's with its own values. A CSS blur
+// of b px is a Gaussian with sigma b/2; rings at its quantiles, each a share of the colour's
+// alpha, approximate it.
 Item {
     id: shadow
 
     property real radius: Theme.radiusMd
+    property real blur: Theme.overlayShadowBlur
+    property real offsetY: Theme.overlayShadowY
+    property color color: Theme.shadowOverlay
+    // Wide shadows on light backgrounds show their steps with eight rings; sixteen hide them.
+    property bool fine: blur > Theme.overlayShadowBlur
 
-    readonly property real sigma: Theme.overlayShadowBlur / 2
-    readonly property var quantiles: [-1.534, -0.887, -0.489, -0.157, 0.157, 0.489, 0.887, 1.534]
-    readonly property color ring: Qt.rgba(Theme.shadowOverlay.r, Theme.shadowOverlay.g, Theme.shadowOverlay.b, 1 - Math.pow(1 - Theme.shadowOverlay.a, 1 / quantiles.length))
+    readonly property real sigma: blur / 2
+    readonly property var quantiles: fine
+        ? [-1.863, -1.318, -1.010, -0.776, -0.579, -0.402, -0.237, -0.078, 0.078, 0.237, 0.402, 0.579, 0.776, 1.010, 1.318, 1.863]
+        : [-1.534, -0.887, -0.489, -0.157, 0.157, 0.489, 0.887, 1.534]
+    readonly property color ring: Qt.rgba(color.r, color.g, color.b, 1 - Math.pow(1 - color.a, 1 / quantiles.length))
 
     Repeater {
         model: shadow.quantiles
@@ -21,7 +29,7 @@ Item {
             readonly property real spread: modelData * shadow.sigma
 
             x: -spread
-            y: -spread + Theme.overlayShadowY
+            y: -spread + shadow.offsetY
             width: shadow.width + 2 * spread
             height: shadow.height + 2 * spread
             radius: Math.max(shadow.radius + spread, 0)

@@ -33,6 +33,7 @@ from openweir.models.backup_google import GoogleDriveProvider, configured_provid
 from openweir.models.backup_icloud import bundled_provider
 from openweir.models.credentials import KeyringCredentials
 from openweir.models.database import DATABASE_NAME
+from openweir.models.flags import Fetch, network_fetch
 from openweir.models.settings import DatabaseSettingsStore, SettingsStore, seed_new_install
 from openweir.models.store import ProfileStore, default_data_dir
 from openweir.models.subscription import Fetcher, UrlFetcher
@@ -247,6 +248,7 @@ def main(
     login_item: LoginItem | None = None,
     updater: Updater | None = None,
     google: GoogleDriveProvider | None = None,
+    flag_fetch: Fetch | None = None,
 ) -> int:
     """``language`` is ``zh`` or ``en`` and wins over the settings at startup; empty follows
     the settings, then OPENWEIR_LANG, then the system. ``appearance`` is ``system``,
@@ -254,7 +256,8 @@ def main(
     then OPENWEIR_APPEARANCE, then the system. The settings live in the profiles'
     database, and the lock that keeps one UI per user beside it; the lock is taken before
     the database is opened, so only one UI migrates it, and let go after the store is
-    closed on exit. With ``--quit`` it asks the UI already running to quit instead."""
+    closed on exit. With ``--quit`` it asks the UI already running to quit instead. The
+    regions' flags come from jsDelivr and GitHub unless ``flag_fetch`` fetches them."""
     directory = store.directory if store else default_data_dir()
     if QUIT_ARG in sys.argv[1:]:
         _core = QCoreApplication.instance() or QCoreApplication(sys.argv)
@@ -306,6 +309,7 @@ def main(
         google=google or configured_provider(KeyringCredentials()),
         take_over=default_take_over(host),
         update_result=update_result(sys.argv[1:]),
+        flag_fetch=flag_fetch or network_fetch(),
     )
     engine = QQmlApplicationEngine()
     if not load_ui(engine, view_models):

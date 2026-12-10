@@ -160,7 +160,7 @@ AppDialog {
                                 visible: text !== ""
                                 text: dialog.editor.nodeWarning
                                 role: Theme.type.caption
-                                color: Theme.warning
+                                color: Theme.warningText
                                 elide: Text.ElideRight
                             }
                         }
@@ -474,7 +474,7 @@ AppDialog {
                     width: parent.width - 20
                     text: dialog.editor.coreNote || (dialog.editor.previewError !== "" ? dialog.editor.previewError : qsTr("没有匹配的节点"))
                     role: Theme.type.bodySm
-                    color: dialog.editor.previewError !== "" && dialog.editor.coreNote === "" ? Theme.danger : Theme.textMuted
+                    color: dialog.editor.previewError !== "" && dialog.editor.coreNote === "" ? Theme.dangerText : Theme.textMuted
                     wrapMode: Text.Wrap
                 }
             }
@@ -486,7 +486,7 @@ AppDialog {
         visible: text !== ""
         text: dialog.editor.error
         role: Theme.type.caption
-        color: Theme.danger
+        color: Theme.dangerText
         wrapMode: Text.Wrap
     }
 
@@ -556,7 +556,7 @@ AppDialog {
             visible: match.invalid
             text: qsTr("正则无效")
             role: Theme.type.caption
-            color: Theme.danger
+            color: Theme.dangerText
         }
 
         AccessibleText {

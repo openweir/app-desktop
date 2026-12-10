@@ -39,9 +39,9 @@ ToolTip {
         Rectangle {
             anchors.fill: parent
             radius: Theme.radiusSm
-            color: Theme.surface
-            border.width: 1
-            border.color: Theme.border
+            color: Theme.menu
+            border.width: 0.5
+            border.color: Theme.overlayLine
         }
     }
 

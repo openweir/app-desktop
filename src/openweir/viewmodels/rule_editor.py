@@ -199,10 +199,6 @@ class RuleEditor(QObject):
     def services(self) -> KeyedListModel:
         return self._services
 
-    @Property(str, notify=changed)
-    def serviceQuery(self) -> str:
-        return self._service_query
-
     @Slot(str)
     def setServiceQuery(self, query: str) -> None:
         if query != self._service_query:
@@ -269,10 +265,6 @@ class RuleEditor(QObject):
             self._categories_picked = []
             self._category_query = ""
             self.changed.emit()
-
-    @Property(str, notify=changed)
-    def categoryQuery(self) -> str:
-        return self._category_query
 
     @Slot(str)
     def setCategoryQuery(self, query: str) -> None:

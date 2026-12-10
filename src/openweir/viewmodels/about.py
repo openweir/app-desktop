@@ -491,10 +491,6 @@ class AboutViewModel(QObject):
         if self._state == DOWNLOADING:
             self._set_state(VERIFYING)
 
-    @Property(float, notify=changed)
-    def downloadProgress(self) -> float:
-        return self._received / self._total if self._total else 0.0
-
     @Slot()
     def confirmInstall(self) -> None:
         """The user confirmed: check the file once more, then let the system open it, or on

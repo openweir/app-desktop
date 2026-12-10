@@ -116,7 +116,7 @@ ColumnLayout {
                 UiText {
                     text: networkRow.status
                     role: Theme.type.bodySm
-                    color: networkRow.tone === "warning" ? Theme.warning : networkRow.tone === "muted" ? Theme.textMuted : Theme.text
+                    color: networkRow.tone === "warning" ? Theme.warningText : networkRow.tone === "muted" ? Theme.textMuted : Theme.text
                 }
 
                 IconButton {
@@ -207,7 +207,7 @@ ColumnLayout {
         visible: text !== ""
         text: meshSection.networks.notice
         role: Theme.type.caption
-        color: Theme.danger
+        color: Theme.dangerText
         wrapMode: Text.Wrap
     }
 

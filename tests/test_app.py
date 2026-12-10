@@ -6,7 +6,7 @@ import tempfile
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from PySide6.QtCore import QCoreApplication, Qt, QUrl
@@ -57,7 +57,7 @@ from openweir.models import credentials
 from openweir.models.store import ProfileStore
 from tests.support.credentials import MemoryKeyring
 from tests.support.releases import offline_updater
-from tests.support.simulated import SimulatedFetcher, SimulatedHost
+from tests.support.simulated import SimulatedFetcher, SimulatedHost, offline_flags
 
 
 class Host(SimulatedHost):
@@ -82,7 +82,15 @@ credentials.system_keyring = lambda: keyring
 directory = Path(sys.argv[1])
 del sys.argv[1:]
 store = ProfileStore(directory)
-sys.exit(app.main(Host(), store, SimulatedFetcher(), updater=offline_updater(directory)))
+sys.exit(
+    app.main(
+        Host(),
+        store,
+        SimulatedFetcher(),
+        updater=offline_updater(directory),
+        flag_fetch=offline_flags,
+    )
+)
 """
 
 # ``OpenWeir --quit``, with the data directory in the test's.
@@ -132,21 +140,21 @@ sys.exit(application.exec())
 
 @pytest.mark.parametrize("appearance", ["light", "dark"], indirect=True)
 @pytest.mark.parametrize(
-    ("loaded", "label"), [("zh", "出站"), ("en", "Outbound")], indirect=["loaded"]
+    ("loaded", "label"), [("zh", "延迟"), ("en", "Latency")], indirect=["loaded"]
 )
 def test_main_window_loads_without_qml_warnings(qtbot: QtBot, loaded: Loaded, label: str) -> None:
     view_models = loaded.view_models
     qtbot.waitUntil(lambda: view_models.overview.property("connected"))
-    assert label in texts(loaded.window.contentItem())
-    view_models.shell.setPage("proxies")
-    qtbot.waitUntil(lambda: view_models.proxies.property("currentGroup") != "")
+    assert label in texts(loaded.window.contentItem())  # the home server panel's legend
+    # The home's server panel lists the core's nodes.
+    qtbot.waitUntil(lambda: view_models.proxies.property("servers").rowCount() > 0)
     view_models.shell.setPage("profiles")
     view_models.profiles.useRules("sample-b")
     qtbot.waitUntil(lambda: view_models.profiles.property("activeName") == "示例订阅 B")
-    view_models.shell.setPage("connections")
+    view_models.shell.setPage("activity")
     qtbot.waitUntil(lambda: view_models.connections.property("total") > 0)
     view_models.connections.sortBy("rate")
-    view_models.shell.setPage("logs")
+    loaded.item(lambda i: kind(i) == "ActivityPage").setProperty("tab", "logs")
     qtbot.waitUntil(lambda: view_models.logs.property("count") > 0)
     view_models.logs.setLevel("debug")
     assert loaded.warnings == []
@@ -229,11 +237,11 @@ def test_the_window_repaints_when_the_system_turns_dark(
         assert isinstance(color, QColor)
         return color.name().upper()
 
-    assert background() == "#F5F7F8"
+    assert background() == "#F5F5F7"
     system.switch(Qt.ColorScheme.Dark)
-    assert background() == "#0B0F12"
+    assert background() == "#0E0F13"
     loaded.view_models.appearance.setMode("light")
-    assert background() == "#F5F7F8"
+    assert background() == "#F5F5F7"
     assert loaded.warnings == []
 
 
@@ -267,7 +275,7 @@ def test_close_all_asks_first_and_keeps_connections_by_default(
     qtbot: QtBot, loaded: Loaded, text: dict[str, str]
 ) -> None:
     connections = loaded.view_models.connections
-    loaded.view_models.shell.setPage("connections")
+    loaded.view_models.shell.setPage("activity")
     qtbot.waitUntil(lambda: connections.property("total") > 0)
     button = loaded.item(lambda i: i.property("text") == text["button"])
 
@@ -290,7 +298,7 @@ def test_close_all_asks_first_and_keeps_connections_by_default(
 
 def test_connections_table_works_from_the_keyboard(qtbot: QtBot, loaded: Loaded) -> None:
     connections = loaded.view_models.connections
-    loaded.view_models.shell.setPage("connections")
+    loaded.view_models.shell.setPage("activity")
     qtbot.waitUntil(lambda: connections.property("total") >= 3)
     rows = connections.property("model").rows
     first, second = rows[0].connectionId, rows[1].connectionId
@@ -317,23 +325,11 @@ def test_connections_table_works_from_the_keyboard(qtbot: QtBot, loaded: Loaded)
 
 
 def test_values_that_change_every_second_keep_their_items(qtbot: QtBot, loaded: Loaded) -> None:
-    """The overview's busiest connections, a connection's rates and its detail update in
-    place: items are made only for rows that come, also while another page shows."""
+    """A connection's rates and its detail update in place: the row and the detail keep
+    their items."""
     view_models = loaded.view_models
     overview, connections = view_models.overview, view_models.connections
-    qtbot.waitUntil(lambda: len(overview.property("recent").rows) > 0)
-    recent = overview.property("recent")
-    page = loaded.item(lambda i: kind(i) == "OverviewPage")
-    (repeater,) = find_all(
-        page, lambda i: kind(i) == "QQuickRepeater" and i.property("model") == recent
-    )
-    made: list[int] = []
-    came: list[int] = []
-    # itemAdded is the Repeater's own signal, which QQuickItem's stubs don't know.
-    cast(Any, repeater).itemAdded.connect(lambda index, item: made.append(index))
-    recent.rowsInserted.connect(lambda parent, first, last: came.extend(range(first, last + 1)))
-
-    view_models.shell.setPage("connections")
+    view_models.shell.setPage("activity")
     qtbot.waitUntil(lambda: connections.property("total") >= 3)
     first = connections.property("model").rows[0].connectionId
     row = loaded.item(lambda i: i.property("connectionId") == first)
@@ -353,31 +349,45 @@ def test_values_that_change_every_second_keep_their_items(qtbot: QtBot, loaded: 
     qtbot.waitUntil(lambda: duration.property("value") != shown)
     assert row.property("connectionId") == first
     assert items() == before
-    assert made == came
     loaded.key(qtbot, Qt.Key.Key_Escape)
     assert loaded.warnings == []
 
 
+SETTINGS_TABS = ("general", "connection", "advanced")
+
+
+def show_settings(loaded: Loaded, tab: str = "general") -> QQuickItem:
+    return loaded.show_settings(tab)
+
+
 @pytest.mark.parametrize(
     ("loaded", "labels"),
-    [("zh", ("接管方式", "关于", "GPL-3.0-only")), ("en", ("Inbound", "About", "GPL-3.0-only"))],
+    [
+        ("zh", {"general": "关于", "connection": "接管方式", "advanced": "备份与同步"}),
+        ("en", {"general": "About", "connection": "Inbound", "advanced": "Backup and sync"}),
+    ],
     indirect=["loaded"],
 )
 def test_settings_page_loads_without_qml_warnings(
-    qtbot: QtBot, loaded: Loaded, labels: tuple[str, ...]
+    qtbot: QtBot, loaded: Loaded, labels: dict[str, str]
 ) -> None:
     settings = loaded.view_models.settings
-    loaded.view_models.shell.setPage("settings")
+    page = show_settings(loaded)
     qtbot.waitUntil(lambda: settings.property("coreVersion") == "openweir-v1.0.1")
-    shown = texts(loaded.window.contentItem())
-    assert set(labels) <= shown
-    assert "openweir-v1.0.1" in shown
+    for tab in SETTINGS_TABS:
+        page.setProperty("tab", tab)
+        qtbot.wait(50)
+        shown = shown_texts(page)
+        assert labels[tab] in shown
+        assert {labels[other] for other in SETTINGS_TABS if other != tab}.isdisjoint(shown)
+        if tab == "general":
+            assert {"GPL-3.0-only", "openweir-v1.0.1"} <= shown
     assert loaded.warnings == []
 
 
 def test_the_check_interval_shows_only_with_automatic_checks(qtbot: QtBot, loaded: Loaded) -> None:
     about = loaded.view_models.about
-    loaded.view_models.shell.setPage("settings")
+    show_settings(loaded)
     content = loaded.window.contentItem()
 
     def interval() -> QQuickItem | None:
@@ -405,7 +415,7 @@ def test_settings_page_offers_the_tun_stack(
     qtbot: QtBot, all_networks: bool, loaded: Loaded
 ) -> None:
     """The stack on every platform; "include all networks" only where macOS has it."""
-    loaded.view_models.shell.setPage("settings")
+    show_settings(loaded, "connection")
     content = loaded.window.contentItem()
     qtbot.waitUntil(lambda: find(content, lambda i: i.property("text") == "TUN 协议栈") is not None)
     assert find(content, lambda i: i.property("text") == "mips") is not None  # the default
@@ -452,7 +462,7 @@ def test_settings_page_shows_what_connecting_takes_over(
     note: str,
     loaded: Loaded,
 ) -> None:
-    loaded.view_models.shell.setPage("settings")
+    show_settings(loaded, "connection")
     content = loaded.window.contentItem()
     qtbot.waitUntil(lambda: shown_row(content, "TUN 模式") is not None)
     assert shown_row(content, "TUN 模式") == tun
@@ -470,7 +480,7 @@ def test_settings_page_shows_what_connecting_takes_over(
 
 def test_settings_page_says_when_only_the_mixed_port_serves(qtbot: QtBot, loaded: Loaded) -> None:
     overview = loaded.view_models.overview
-    loaded.view_models.shell.setPage("settings")
+    show_settings(loaded, "connection")
     content = loaded.window.contentItem()
     hint = "两项都关闭时，连接后只开放混合端口"  # noqa: RUF001 - the UI's copy
     qtbot.waitUntil(lambda: overview.property("connected"))
@@ -483,7 +493,7 @@ def test_settings_page_says_when_only_the_mixed_port_serves(qtbot: QtBot, loaded
 
 def test_settings_page_says_udp_needs_the_tun(qtbot: QtBot, loaded: Loaded) -> None:
     overview = loaded.view_models.overview
-    loaded.view_models.shell.setPage("settings")
+    show_settings(loaded, "connection")
     content = loaded.window.contentItem()
     hint = "游戏、语音通话等 UDP 流量不经过系统代理，需要 TUN 模式"  # noqa: RUF001 - the UI's copy
     qtbot.waitUntil(lambda: overview.property("connected"))
@@ -518,12 +528,14 @@ def test_linux_hints_fit_the_smallest_window(qtbot: QtBot, loaded: Loaded) -> No
     window.setHeight(window.minimumHeight())
     settings = loaded.view_models.settings
     settings._system_proxy_refused()
-    loaded.view_models.shell.setPage("settings")
+    page = show_settings(loaded, "connection")
     qtbot.waitUntil(lambda: not settings.property("systemProxyAvailable"))
     qtbot.wait(100)
-    shown = texts(window.contentItem())
-    assert settings.property("systemProxyNote") in shown
-    assert settings.property("closeActionDetail") in shown
+    assert settings.property("systemProxyNote") in shown_texts(page)
+    assert cramped(window.contentItem()) == []
+    page.setProperty("tab", "general")
+    qtbot.wait(100)
+    assert settings.property("closeActionDetail") in shown_texts(page)
     assert cramped(window.contentItem()) == []
 
 
@@ -535,13 +547,17 @@ def test_settings_page_fits_the_smallest_window(qtbot: QtBot, loaded: Loaded) ->
     settings = loaded.view_models.settings
     settings.setMixedPort("80")  # the longest hints, in every group
     settings.setAllowLan(True)
-    loaded.view_models.shell.setPage("settings")
+    page = show_settings(loaded)
     qtbot.waitUntil(lambda: settings.property("allowLan"))
-    qtbot.wait(100)
-    assert cramped(window.contentItem()) == []
+    for tab in (*SETTINGS_TABS, "connection"):  # the connection tab's hints are the longest
+        page.setProperty("tab", tab)
+        qtbot.wait(100)
+        assert cramped(window.contentItem()) == [], tab
 
-    window.setMinimumWidth(480)  # the check finds rows that do not fit
-    window.setWidth(480)
+    # The check finds rows that do not fit: this narrow, even the rows every platform shows,
+    # such as the TUN stack's, run out of room.
+    window.setMinimumWidth(320)
+    window.setWidth(320)
     qtbot.wait(100)
     assert cramped(window.contentItem()) != []
 
@@ -555,18 +571,18 @@ def test_language_switches_while_running(qtbot: QtBot, loaded: Loaded) -> None:
     view_models.settings.languageChanged.connect(switch)
     try:
         view_models.settings.setLanguage("en")
-        qtbot.waitUntil(lambda: "Outbound" in texts(content))
+        qtbot.waitUntil(lambda: "Latency" in texts(content))
         shown = texts(content)
-        assert {"Overview", "Settings", "Connected", "Connect"} <= shown  # QML and Python
-        assert "出站" not in shown
-        assert view_models.shell.property("pages").rows[0].label == "Overview"
+        assert {"Home", "Settings", "Protected", "Disconnect"} <= shown  # QML and Python
+        assert "延迟" not in shown
+        assert view_models.shell.property("pages").rows[0].label == "Home"
         assert view_models.shell.property("serviceText") == "Service running"
         assert [m["label"] for m in view_models.overview.property("modeOptions")] == [
-            "Rule",
+            "Smart",
             "Global",
             "Direct",
         ]
-        assert view_models.proxies.property("sortOptions")[0]["label"] == "Default"
+        assert view_models.proxies.property("regionChips")[0]["label"] == "All"
         assert view_models.profiles.property("summary") == "3 subscriptions"
         assert (
             view_models.profiles.property("model").rows[0].autoUpdateLabel
@@ -575,8 +591,8 @@ def test_language_switches_while_running(qtbot: QtBot, loaded: Loaded) -> None:
         assert view_models.settings.property("languageOptions")[0]["label"] == "System"
 
         view_models.settings.setLanguage("zh")
-        qtbot.waitUntil(lambda: "出站" in texts(content))
-        assert "Outbound" not in texts(content)
+        qtbot.waitUntil(lambda: "延迟" in texts(content))
+        assert "Latency" not in texts(content)
         assert view_models.profiles.property("summary") == "3 份订阅"
     finally:
         view_models.settings.languageChanged.disconnect(switch)
@@ -1020,8 +1036,8 @@ def test_routing_page_loads_without_qml_warnings(qtbot: QtBot, loaded: Loaded) -
     loaded.key(qtbot, Qt.Key.Key_Escape)
     with qtbot.waitSignal(routing.routingChanged):
         routing.setMode("profile")
-    view_models.shell.setPage("proxies")
-    qtbot.waitUntil(lambda: view_models.proxies.property("currentGroup") != "")
+    view_models.shell.setPage("home")  # whose server panel reads the profile's groups again
+    qtbot.waitUntil(lambda: view_models.proxies.property("servers").rows != [])
     assert loaded.warnings == []
 
 

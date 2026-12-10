@@ -1,25 +1,19 @@
-"""Account ViewModel: the 账户 page (docs/accounts.md §6, §7.4; DESIGN.md "账户页"). It shows one
-provider account at a time: the subscription in use or the best one, the account's other
-subscriptions, the wallet, the plans on sale and the latest orders. Nothing here changes the
-account but auto-renew; buying, renewing, paying, topping up, passwords and two-factor open
-the provider's user center in the browser (D58), and the account syncs once the window is
-back.
+"""Account ViewModel: the 账号 page (docs/accounts.md §6, §7.4; DESIGN.md "账号页"). It shows a
+section for each provider account: the subscription in use or the best one, and what can be
+done with the account; the account's subscriptions are ProfilesViewModel's rows of it. Nothing
+here changes the account but auto-renew. There is no buying in the app, as in the OpenWrt
+plugin: buying, renewing, topping up, orders, passwords and two-factor open the provider's user
+center in the browser (D58), and the account syncs once the window is back. Signing in is
+ProviderSignInViewModel's, whose steps the page shows under the sections.
 
 What it reads, and when:
 
     the accounts      AccountsService.summaries() and the profiles' names, from memory: at
-                      start, whenever the subscriptions page's list changes (its minute's
-                      check syncs the accounts first), after signing in, and after what this
-                      page does
+                      start, whenever the subscriptions change (the minute's check syncs the
+                      accounts first), after signing in, and after what this page does
     billing           sync_all(max_age=60) as the page shows; sync_all() as the window comes
                       back, which syncs the accounts whose user center was opened in the last
                       10 minutes (Accounts.watch); sync(id) on 刷新
-    wallet, plans,    as the page shows, for the provider it shows, after 刷新, and as the
-    orders            window comes back from the user center; never stored. Not read while
-                      the account needs signing in again.
-
-Money is formatted with the site's currency as the last sync of this run read it
-(models/format.py), so the rows are made again as it arrives.
 """
 
 from __future__ import annotations
@@ -27,7 +21,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Coroutine
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
@@ -36,41 +30,19 @@ from PySide6.QtQml import QmlElement, QmlUncreatable
 
 from openweir.models import format as fmt
 from openweir.models.library import ProfileLibrary, Updated
-from openweir.models.library.accounts import WATCH_S
 from openweir.models.profiles import ProfileError, ProfileList
 from openweir.models.provider import web
-from openweir.models.provider.sync import blocked, most_left, names, next_reset
+from openweir.models.provider.sync import most_left, names, next_reset
 from openweir.models.provider.types import (
-    CONDITION_EXPIRED,
-    CONDITION_TRAFFIC_USED_UP,
-    ORDER_CANCELLED,
-    ORDER_CHANGE,
-    ORDER_COMPLETED,
-    ORDER_NEW,
-    ORDER_PENDING,
-    ORDER_REFUNDED,
-    ORDER_RENEW,
-    ORDER_TOPUP,
-    ORDER_TRAFFIC_PACK,
-    PERIOD_HALF_YEAR,
-    PERIOD_MONTH,
-    PERIOD_ONE_TIME,
-    PERIOD_QUARTER,
-    PERIOD_YEAR,
-    PLAN_TRAFFIC_PACK,
     PROVIDER_ACCOUNT_DISABLED,
     PROVIDER_LINK_UNAVAILABLE,
     PROVIDER_SIGN_IN_REQUIRED,
     RESET_NONE,
     AccountSummary,
-    Currency,
-    OrderSummary,
     ProviderError,
     ProviderRemoval,
     ProviderState,
-    PublicPlan,
     RemoteSubscription,
-    Wallet,
 )
 from openweir.viewmodels.common.async_runner import AsyncRunner
 from openweir.viewmodels.common.keyed_list import KeyedListModel
@@ -88,120 +60,51 @@ from openweir.viewmodels.provider_text import (
 QML_IMPORT_NAME = "OpenWeir"
 QML_IMPORT_MAJOR_VERSION = 1
 
-# What a row of 此账户的订阅 offers after its status.
-ACTION_USE = "use"  # 使用
-ACTION_RENEW = "renew"  # 续费, in the browser: it cannot be used until renewed
-ORDERS = 5  # the latest orders the page lists
 # The account states in which nothing can be read for it until it signs in again.
 _SIGNED_OUT = (ProviderState.SIGN_IN_REQUIRED, ProviderState.ACCOUNT_DISABLED)
-# Failures that leave the account in one of them: the header says so by the state.
+# Failures that leave the account in one of them: its section says so by the state.
 _SIGNS_OUT = frozenset({PROVIDER_SIGN_IN_REQUIRED, PROVIDER_ACCOUNT_DISABLED})
 
 
-# The rows' ids are for KeyedListModel; QML reserves ``id``, so the roles name them otherwise.
 @dataclass(frozen=True)
-class SubscriptionRow:
-    """A row of 此账户的订阅."""
+class AccountRow:
+    """One provider's section of the 账号 page."""
 
-    remoteId: int
-    name: str
+    providerId: str
+    siteName: str
+    # Under the site's name: the account, and what is wrong with it, in ``statusTone``.
     status: str
-    tone: str
-    expiry: str
-    inUse: bool  # 使用中
-    action: str  # ACTION_USE, ACTION_RENEW, or "" for none
+    statusTone: str
+    needsSignIn: bool  # 当前订阅 starts with 重新登录…
+    signInText: str  # 需要重新登录 or 账户已停用
+    signInDanger: bool
+    hasSubscriptions: bool
+    currentName: str
+    currentStatus: str
+    currentTone: str
+    currentUsage: str  # 本期流量: 12.3 / 100 GB, or what was used of an unlimited one
+    currentHasQuota: bool
+    currentUsedFraction: float
+    currentReset: str  # 下次重置: a date, 不重置, or — when billing does not say
+    currentExpiry: str
+    currentDevices: str  # 2 / 3 台在线
+    autoRenew: bool
+    canSetAutoRenew: bool  # signed in, and no change of it on its way
+    autoRenewError: str  # why the last change failed, under the switch in danger
+    busy: bool  # 刷新 or 退出登录 runs
 
     @property
-    def id(self) -> str:
-        return str(self.remoteId)
-
-
-@dataclass(frozen=True)
-class PlanRow:
-    """A plan on sale: its name, what it gives, and its price per period (DESIGN.md "金额":
-    the amount in monospace, the period after it in the body font)."""
-
-    planId: str
-    name: str
-    detail: str  # traffic and devices, before the prices
-    prices: list[dict[str, str]]  # [{"amount": "¥15.00", "per": " / 月"}]
-    priceText: str  # the prices in one line, for screen readers
-    soldOut: bool
-
-    @property
-    def id(self) -> str:
-        return self.planId
-
-
-@dataclass(frozen=True)
-class OrderRow:
-    """One of the latest orders."""
-
-    orderId: str
-    title: str  # the plan, or 充值
-    detail: str  # the kind of order, its period and its date
-    amount: str
-    status: str
-    pending: bool  # waiting for payment: 去支付, the status in warning
-    waiting: bool = False  # 已付款待分配: paid, no server yet; status in warning, no 去支付
-
-    @property
-    def id(self) -> str:
-        return self.orderId
-
-
-@dataclass
-class _Read[T]:
-    """What one request for the account page answered: the value, or why it failed."""
-
-    value: T | None = None
-    error: BaseException | None = None
-
-
-@dataclass
-class _View:
-    """What the page shows, made again as anything it shows changes."""
-
-    status: str = ""
-    tone: str = ""
-    sign_in: str = ""  # 需要重新登录 or 账户已停用, while the account is signed out
-    sign_in_danger: bool = False
-    current: RemoteSubscription | None = None
-    current_name: str = ""
-    current_status: str = ""
-    current_tone: str = ""
-    usage: str = ""
-    has_quota: bool = False
-    used_fraction: float = 0.0
-    reset: str = ""
-    expiry: str = ""
-    devices: str = ""
-    auto_renew: bool = False
-    balance: str = ""
-    points: str = ""
-    level: str = ""
-    wallet_note: str = ""
-    wallet_danger: bool = False
-    plans_note: str = ""
-    plans_danger: bool = False
-    orders_note: str = ""
-    orders_danger: bool = False
-    options: list[dict[str, str]] = field(default_factory=list)
-
-
-def _roles(row: type) -> list[str]:
-    return [f.name for f in fields(row)]
+    def id(self) -> str:  # KeyedListModel's; QML reserves ``id``
+        return self.providerId
 
 
 @QmlElement
 @QmlUncreatable("AccountViewModel is created in Python and injected into the view.")  # pyright: ignore[reportCallIssue]
 class AccountViewModel(QObject):
     changed = Signal()
-    # Whether there is a provider account at all: the sidebar lists the page only then.
-    accountsChanged = Signal(bool)
-    signInRequested = Signal(str)  # 重新登录…: the sign-in dialog, on the provider's origin
+    signInRequested = Signal(str)  # 重新登录…: the sign-in steps, on the provider's origin
     signOutRequested = Signal()  # 退出登录 awaits confirmation; the view asks
-    profilesChanged = Signal()  # 使用, 退出登录 or a sync changed the profiles
+    profilesChanged = Signal()  # 退出登录 or a sync changed the profiles
     applied = Signal()  # the tunnel may run another config now
 
     def __init__(
@@ -219,36 +122,26 @@ class AccountViewModel(QObject):
         self._summaries: tuple[AccountSummary, ...] = ()
         self._names: dict[tuple[str, int], str] = {}  # profile names by provider and remote id
         self._loaded = False  # the accounts were read once
-        self._provider_id = ""  # the one shown
         self._shown = False  # the page shows
         self._reading = False
         self._read_again = False  # asked for while a read was on its way
         self._syncing = False  # sync_all
-        self._refreshing = False  # 刷新
-        self._error = ""  # what the last action ran into, in the header
-        self._watch_until = 0.0  # the user center was opened: read again on return
-        # What the wallet, plans and orders were read for: the provider, and whether it was
-        # signed in. Another provider, or one signed in again, reads them anew.
-        self._extras_for: tuple[str, bool] | None = None
-        self._extras = 0  # the reads of a former provider are dropped
-        self._wallet = _Read[Wallet]()
-        self._plans = _Read[tuple[PublicPlan, ...]]()
-        self._orders = _Read[tuple[OrderSummary, ...]]()
-        self._renewing: bool | None = None  # auto-renew as asked, until billing answers
-        self._renew_error: BaseException | None = None
+        self._error = ""  # reading the accounts failed: the page's header says why
+        # By provider id: what the last action of its section ran into, 刷新 on its way,
+        # auto-renew as asked until billing answers, and why that change failed.
+        self._errors: dict[str, str] = {}
+        self._refreshing: set[str] = set()
+        self._renewing: dict[str, bool] = {}
+        self._renew_errors: dict[str, BaseException] = {}
         self._sign_out: ProviderRemoval | None = None  # the last one asked about
         self._sign_out_pending = False  # while the dialog closes
-        self._signing_out = False
-        self._view = _View()
+        self._signing_out = ""  # the provider signing out
         self._read_timer = QTimer(self)
         self._read_timer.setSingleShot(True)
         self._read_timer.setInterval(0)  # every change in one turn of the event loop reads once
         self._read_timer.timeout.connect(self._read)
-        # Rows update in place, so the lists keep their delegates and the keyboard focus.
-        self._subscriptions = KeyedListModel(_roles(SubscriptionRow), self)
-        self._plan_rows = KeyedListModel(_roles(PlanRow), self)
-        self._order_rows = KeyedListModel(_roles(OrderRow), self)
-        self.changed.connect(self._rebuild)
+        # Rows update in place, so the sections keep their delegates and the keyboard focus.
+        self._rows = KeyedListModel([f.name for f in fields(AccountRow)], self)
 
     def start(self) -> None:
         self.reload()
@@ -257,11 +150,8 @@ class AccountViewModel(QObject):
         self._read_timer.stop()
 
     def retranslate(self) -> None:
-        """Re-read the texts in the language just installed. The provider names its plans in
-        the language it is asked in: shown, the page reads them again."""
-        self.changed.emit()
-        if self._shown:
-            self._read_extras()
+        """Re-read the texts in the language just installed."""
+        self._changed()
 
     # -- reading the accounts ----------------------------------------------------------------
     @Slot()
@@ -288,14 +178,13 @@ class AccountViewModel(QObject):
         def failed(error: BaseException) -> None:
             self._reading = False
             self._error = failure_text(error)
-            self.changed.emit()
+            self._changed()
             if self._read_again:
                 self._read()
 
         self._runner.submit(read(), done, failed)
 
     def _take(self, summaries: tuple[AccountSummary, ...], profiles: ProfileList) -> None:
-        had = bool(self._summaries)
         self._summaries = summaries
         self._names = {
             (p.provider_id, p.remote_id): p.name
@@ -303,48 +192,39 @@ class AccountViewModel(QObject):
             if p.is_provider and p.provider_id is not None and p.remote_id is not None
         }
         self._loaded = True
-        if self._summary() is None:
-            self._provider_id = summaries[0].provider.id if summaries else ""
-            self._renewing, self._renew_error = None, None
-        self.changed.emit()
-        if bool(summaries) != had:
-            self.accountsChanged.emit(bool(summaries))
-        # Another provider, or one that signed in again or out: its wallet, plans and orders.
-        if self._shown and self._extras_key() != self._extras_for:
-            self._read_extras()
+        self._error = ""
+        # What was kept of the accounts that went goes with them.
+        present = {s.provider.id for s in summaries}
+        for kept in (self._errors, self._renewing, self._renew_errors):
+            for provider_id in [k for k in kept if k not in present]:
+                del kept[provider_id]
+        self._changed()
 
-    def _summary(self) -> AccountSummary | None:
-        return next((s for s in self._summaries if s.provider.id == self._provider_id), None)
+    def _summary(self, provider_id: str) -> AccountSummary | None:
+        return next((s for s in self._summaries if s.provider.id == provider_id), None)
 
-    def _signed_out(self, summary: AccountSummary | None) -> bool:
-        return summary is not None and summary.state in _SIGNED_OUT
+    @staticmethod
+    def _signed_out(summary: AccountSummary) -> bool:
+        return summary.state in _SIGNED_OUT
 
-    def _extras_key(self) -> tuple[str, bool] | None:
-        summary = self._summary()
-        if summary is None:
-            return None
-        return summary.provider.id, not self._signed_out(summary)
+    def signed_in(self, _provider_id: str) -> None:
+        """A sign-in completed: the page shows that account too."""
+        self.reload()
 
     # -- the page ----------------------------------------------------------------------------
     def set_shown(self, shown: bool) -> None:
         """The page shows, or another does. Shown, it syncs the accounts not synced in the
-        last minute (docs/accounts.md §5.3) and reads the wallet, plans and orders."""
+        last minute (docs/accounts.md §5.3)."""
         self._shown = shown
-        if not shown:
-            return
-        self._sync_all(max_age=60)
-        self._read_extras()
+        if shown:
+            self._sync_all(max_age=60)
 
     @Slot()
     def windowActivated(self) -> None:
         """The window became active again, maybe back from the user center (D58): sync the
-        accounts watched since a page of it was opened (Accounts.watch), and read what was
-        bought or paid for."""
-        if not self._shown or not self._summaries:
-            return
-        self._sync_all()
-        if self._clock() < self._watch_until:
-            self._read_extras()
+        accounts watched since a page of it was opened (Accounts.watch)."""
+        if self._shown and self._summaries:
+            self._sync_all()
 
     def _sync_all(self, *, max_age: float | None = None) -> None:
         if self._syncing or not self._summaries:
@@ -380,113 +260,39 @@ class AccountViewModel(QObject):
         return self._loaded
 
     @Property(str, notify=changed)
-    def providerId(self) -> str:
-        return self._provider_id
+    def error(self) -> str:
+        """Why the accounts could not be read, in the page's header."""
+        return self._error
 
-    @Property("QVariantList", notify=changed)  # pyright: ignore[reportArgumentType]
-    def providerOptions(self) -> list[dict[str, str]]:
-        """The providers to choose from: the site's name, and the account as its note."""
-        return self._view.options
+    @Property(QObject, constant=True)
+    def accounts(self) -> KeyedListModel:
+        """The provider accounts as AccountRow items, in the order they were signed in to."""
+        return self._rows
 
-    @Property(bool, notify=changed)
-    def multiple(self) -> bool:
-        """More than one provider: the header has a dropdown to choose."""
-        return len(self._summaries) > 1
-
-    @Slot(str)
-    def selectProvider(self, provider_id: str) -> None:
-        """Show ``provider_id``'s account: from the header's dropdown, or the overview's 续费
-        on its subscription in use."""
-        if provider_id == self._provider_id:
-            return
-        if not any(s.provider.id == provider_id for s in self._summaries):
-            # Not read yet, such as one just signed in to: shown once it is.
-            self._provider_id = provider_id
-            self.reload()
-            return
-        self._provider_id = provider_id
-        self._error = ""
-        self._renewing, self._renew_error = None, None
-        self.changed.emit()
-        if self._shown:
-            self._read_extras()
-
-    def signed_in(self, provider_id: str) -> None:
-        """A sign-in completed: show that account."""
-        self._provider_id = provider_id
-        self._error = ""
-        self.reload()
-
-    @Property(str, notify=changed)
-    def siteName(self) -> str:
-        summary = self._summary()
-        return summary.provider.name if summary is not None else ""
-
-    @Property(str, notify=changed)
-    def status(self) -> str:
-        """The header's status (DESIGN.md "账户页"): the account and its site; why it needs
-        signing in again; when it last synced while the provider cannot be reached; or what
-        the last action ran into."""
-        return self._view.status
-
-    @Property(str, notify=changed)
-    def statusTone(self) -> str:
-        return self._view.tone
-
-    @Property(bool, notify=changed)
-    def busy(self) -> bool:
-        """刷新 or 退出登录 runs."""
-        return self._refreshing or self._signing_out
-
-    def _status(self, summary: AccountSummary | None) -> tuple[str, str]:
-        if summary is None:
-            return "", ""
-        site = summary.provider.name
-        if self._error:
-            return self._error, TONE_DANGER
-        if self._refreshing:
-            return self.tr("正在同步…"), ""
-        if summary.state == ProviderState.SIGN_IN_REQUIRED:
-            return self.tr("需要重新登录 · {site}").format(site=site), TONE_WARNING
-        if summary.state == ProviderState.ACCOUNT_DISABLED:
-            return self.tr("账户已停用 · {site}").format(site=site), TONE_DANGER
+    # -- a section ---------------------------------------------------------------------------
+    def _status(self, summary: AccountSummary) -> tuple[str, str]:
+        """Under the site's name (DESIGN.md "账号页"): the account, then what the last action
+        ran into, that 刷新 runs, why it needs signing in again, or when it last synced while
+        the provider cannot be reached."""
+        provider_id, account = summary.provider.id, summary.provider.account
+        if error := self._errors.get(provider_id):
+            return error, TONE_DANGER
+        if provider_id in self._refreshing:
+            return self.tr("{account} · 正在同步…").format(account=account), ""
+        if summary.state in _SIGNED_OUT:
+            status = account_status(summary.state)
+            text = self.tr("{account} · {state}").format(account=account, state=status.text)
+            return text, TONE_DANGER if status.danger else TONE_WARNING
         if summary.state == ProviderState.CREDENTIALS_UNAVAILABLE:
             error = ProfileError("credentials_unavailable", "")
             return failure_text(error), TONE_WARNING
         if summary.error and summary.synced_at is not None:
             # Offline, or the provider failed since: what shows is what it said then.
             ago = fmt.ago(summary.synced_at, self._clock())
-            return self.tr("上次同步 {ago}").format(ago=ago), ""
+            return self.tr("{account} · 上次同步 {ago}").format(account=account, ago=ago), ""
         if summary.error:
-            return self.tr("未能同步 · {site}").format(site=site), TONE_WARNING
-        account = summary.provider.account
-        return self.tr("{account} · {site}").format(account=account, site=site), ""
-
-    # -- 当前订阅 ------------------------------------------------------------------------------
-    @Property(bool, notify=changed)
-    def needsSignIn(self) -> bool:
-        """The account needs signing in again: 当前订阅 starts with 重新登录…."""
-        return self._signed_out(self._summary())
-
-    @Property(str, notify=changed)
-    def signInText(self) -> str:
-        return self._view.sign_in
-
-    @Property(bool, notify=changed)
-    def signInDanger(self) -> bool:
-        return self._view.sign_in_danger
-
-    @Slot()
-    def signInAgain(self) -> None:
-        """重新登录…: the sign-in dialog, on the provider's address."""
-        summary = self._summary()
-        if summary is not None:
-            self.signInRequested.emit(summary.provider.origin)
-
-    @Property(bool, notify=changed)
-    def hasSubscriptions(self) -> bool:
-        summary = self._summary()
-        return summary is not None and bool(summary.subscriptions)
+            return self.tr("{account} · 未能同步").format(account=account), TONE_WARNING
+        return account, ""
 
     def _current(self, summary: AccountSummary, now: float) -> RemoteSubscription | None:
         """The subscription 当前订阅 shows: the one in use, else the one with the most left
@@ -541,169 +347,159 @@ class AccountViewModel(QObject):
             online=online, limit=subscription.device_limit
         )
 
-    @Property(str, notify=changed)
-    def currentName(self) -> str:
-        return self._view.current_name
-
-    @Property(str, notify=changed)
-    def currentStatus(self) -> str:
-        return self._view.current_status
-
-    @Property(str, notify=changed)
-    def currentTone(self) -> str:
-        return self._view.current_tone
-
-    @Property(str, notify=changed)
-    def currentUsage(self) -> str:
-        """本期流量: ``12.3 / 100 GB``, or what was used of an unlimited one."""
-        return self._view.usage
-
-    @Property(bool, notify=changed)
-    def currentHasQuota(self) -> bool:
-        return self._view.has_quota
-
-    @Property(float, notify=changed)
-    def currentUsedFraction(self) -> float:
-        return self._view.used_fraction
-
-    @Property(str, notify=changed)
-    def currentReset(self) -> str:
-        """下次重置: the date the traffic starts over, 不重置, or — when billing does not say."""
-        return self._view.reset
-
-    @Property(str, notify=changed)
-    def currentExpiry(self) -> str:
-        return self._view.expiry
-
-    @Property(str, notify=changed)
-    def currentDevices(self) -> str:
-        """设备: 「2 / 3 台在线」."""
-        return self._view.devices
-
-    @Property(bool, notify=changed)
-    def autoRenew(self) -> bool:
-        return self._view.auto_renew
-
-    @Property(bool, notify=changed)
-    def canSetAutoRenew(self) -> bool:
-        """The switch works while the account is signed in and no change of it is on its way."""
-        return self._can_set_auto_renew()
-
-    def _can_set_auto_renew(self) -> bool:
-        summary = self._summary()
+    def _can_set_auto_renew(self, summary: AccountSummary, now: float) -> bool:
+        provider_id = summary.provider.id
         return (
-            self._view.current is not None
-            and summary is not None
+            self._current(summary, now) is not None
             and summary.state == ProviderState.SIGNED_IN
-            and self._renewing is None
-            and not self._signing_out
+            and provider_id not in self._renewing
+            and self._signing_out != provider_id
         )
 
-    @Property(str, notify=changed)
-    def autoRenewError(self) -> str:
-        """Why the last change of auto-renew failed, under its switch in danger."""
-        return failure_text(self._renew_error) if self._renew_error is not None else ""
-
-    @Slot(bool)
-    def setAutoRenew(self, enabled: bool) -> None:
-        """自动续费, the one thing the app changes in billing (D58). The switch shows the
-        change at once and goes back if the provider refuses it."""
-        summary = self._summary()
-        current = self._view.current
-        if summary is None or current is None or not self._can_set_auto_renew():
-            return
+    def _row(self, summary: AccountSummary, now: float) -> AccountRow:
         provider_id = summary.provider.id
-        self._renewing, self._renew_error = enabled, None
+        status, tone = self._status(summary)
+        signed_out = account_status(summary.state) if self._signed_out(summary) else None
+        current = self._current(summary, now)
+        name = current_status = current_tone = usage = reset = expiry = devices = ""
+        has_quota, fraction, auto_renew = False, 0.0, False
+        if current is not None:
+            name = self._name(summary, current)
+            current_status, current_tone = self._condition(summary, current, now)
+            if current.total:
+                usage = fmt.usage(current.used, current.total)
+                has_quota = True
+                fraction = min(current.used / current.total, 1.0)
+            else:
+                usage = self.tr("{used} · 不限流量").format(used=fmt.size(current.used))
+            reset = self._reset(current)
+            expiry = self._expiry(current)
+            devices = self._devices(current)
+            auto_renew = self._renewing.get(provider_id, current.auto_renew)
+        renew_error = self._renew_errors.get(provider_id)
+        return AccountRow(
+            providerId=provider_id,
+            siteName=summary.provider.name,
+            status=status,
+            statusTone=tone,
+            needsSignIn=signed_out is not None,
+            signInText=signed_out.text if signed_out is not None else "",
+            signInDanger=signed_out.danger if signed_out is not None else False,
+            hasSubscriptions=bool(summary.subscriptions),
+            currentName=name,
+            currentStatus=current_status,
+            currentTone=current_tone,
+            currentUsage=usage,
+            currentHasQuota=has_quota,
+            currentUsedFraction=fraction,
+            currentReset=reset,
+            currentExpiry=expiry,
+            currentDevices=devices,
+            autoRenew=auto_renew,
+            canSetAutoRenew=self._can_set_auto_renew(summary, now),
+            autoRenewError=failure_text(renew_error) if renew_error is not None else "",
+            busy=provider_id in self._refreshing or self._signing_out == provider_id,
+        )
+
+    def _changed(self) -> None:
+        """Make the sections again, then say so. Not a slot of ``changed``: QML's bindings
+        hear a signal before its connections do, and would read the former rows."""
+        now = self._clock()
+        self._rows.sync([self._row(summary, now) for summary in self._summaries])
         self.changed.emit()
 
+    @Slot(str)
+    def signInAgain(self, provider_id: str) -> None:
+        """重新登录…: the sign-in steps, on the provider's address."""
+        summary = self._summary(provider_id)
+        if summary is not None:
+            self.signInRequested.emit(summary.provider.origin)
+
+    # -- auto-renew --------------------------------------------------------------------------
+    @Slot(str, bool)
+    def setAutoRenew(self, provider_id: str, enabled: bool) -> None:
+        """自动续费 of the account's 当前订阅, the one thing the app changes in billing (D58).
+        The switch shows the change at once and goes back if the provider refuses it."""
+        summary = self._summary(provider_id)
+        now = self._clock()
+        if summary is None or not self._can_set_auto_renew(summary, now):
+            return
+        current = self._current(summary, now)
+        assert current is not None
+        self._renewing[provider_id] = enabled
+        self._renew_errors.pop(provider_id, None)
+        self._changed()
+
         def done(_: RemoteSubscription) -> None:
-            self._renewing = None
+            self._renewing.pop(provider_id, None)
             self.reload()  # the stored billing has it now
 
         def failed(error: BaseException) -> None:
-            self._renewing, self._renew_error = None, error
-            self.changed.emit()
+            self._renewing.pop(provider_id, None)
+            self._renew_errors[provider_id] = error
+            self._changed()
             self.reload()  # a refused session leaves the account signed out
 
         change = self._accounts.set_auto_renew(provider_id, current.id, enabled)
         self._runner.submit(change, done, failed)
 
     # -- the browser -------------------------------------------------------------------------
-    def _open(self, page: Callable[[str], str]) -> None:
+    def _open(self, provider_id: str, page: Callable[[str], str]) -> None:
         """Open a page of the user center (docs/accounts.md §6.2) in the browser; the account
         is watched, so that what was done there shows as the window comes back."""
-        summary = self._summary()
+        summary = self._summary(provider_id)
         if summary is None:
             return
         try:
             address = page(summary.provider.origin)
         except (ProviderError, ValueError) as error:
-            self._error = failure_text(error)
-            self.changed.emit()
+            self._errors[provider_id] = failure_text(error)
+            self._changed()
             return
         QDesktopServices.openUrl(QUrl(address))
-        self._watch_until = self._clock() + WATCH_S
         # Signed out meanwhile, there is nothing left to watch.
-        self._runner.submit(self._accounts.watch(summary.provider.id), None, lambda _error: None)
-
-    @Slot()
-    def openUserCenter(self) -> None:
-        """在用户中心打开."""
-        self._open(web.home)
-
-    @Slot()
-    def renew(self) -> None:
-        """续费 of 当前订阅."""
-        if (current := self._view.current) is not None:
-            self.renewSubscription(current.id)
-
-    @Slot(int)
-    def renewSubscription(self, remote_id: int) -> None:
-        """续费 of a subscription that cannot be used until it is renewed."""
-        self._open(lambda origin: web.renew(origin, remote_id))
-
-    @Slot()
-    def openPlans(self) -> None:
-        """更换套餐, 选购套餐."""
-        self._open(web.plans)
+        self._runner.submit(self._accounts.watch(provider_id), None, lambda _error: None)
 
     @Slot(str)
-    def buyPlan(self, plan_id: str) -> None:
-        """选购: the plan's checkout, for its first period."""
-        plan = next((p for p in self._plans.value or () if p.id == plan_id), None)
-        period = plan.prices[0].period if plan is not None and plan.prices else None
-        self._open(lambda origin: web.checkout(origin, plan_id, period))
+    def openUserCenter(self, provider_id: str) -> None:
+        """在用户中心打开: buying, topping up and the orders are there."""
+        self._open(provider_id, web.home)
 
-    @Slot()
-    def openWallet(self) -> None:
-        """充值, 明细."""
-        self._open(web.wallet)
+    @Slot(str)
+    def renew(self, provider_id: str) -> None:
+        """续费 of the account's 当前订阅."""
+        summary = self._summary(provider_id)
+        current = self._current(summary, self._clock()) if summary is not None else None
+        if current is not None:
+            remote_id = current.id
+            self._open(provider_id, lambda origin: web.renew(origin, remote_id))
 
-    @Slot()
-    def openOrders(self) -> None:
-        """去支付."""
-        self._open(web.orders)
+    @Slot(str)
+    def openPlans(self, provider_id: str) -> None:
+        """更换套餐, 选购套餐."""
+        self._open(provider_id, web.plans)
 
-    @Slot()
-    def openSecurity(self) -> None:
+    @Slot(str)
+    def openSecurity(self, provider_id: str) -> None:
         """密码与两步验证."""
-        self._open(web.security)
+        self._open(provider_id, web.security)
 
-    @Slot()
-    def openDevices(self) -> None:
+    @Slot(str)
+    def openDevices(self, provider_id: str) -> None:
         """登录设备."""
-        self._open(web.devices)
+        self._open(provider_id, web.devices)
 
     # -- actions -----------------------------------------------------------------------------
     def _act(
         self,
+        provider_id: str,
         action: Coroutine[Any, Any, Any],
         done: Callable[[Any], None],
         settle: Callable[[], None] = lambda: None,
     ) -> None:
-        """Run an action of the page; its failure takes the header's status."""
-        self._error = ""
-        self.changed.emit()
+        """Run an action of a section; its failure takes the section's status."""
+        self._errors.pop(provider_id, None)
+        self._changed()
 
         def succeeded(result: Any) -> None:
             settle()
@@ -712,60 +508,39 @@ class AccountViewModel(QObject):
         def failed(error: BaseException) -> None:
             settle()
             if getattr(error, "code", "") not in _SIGNS_OUT:
-                self._error = failure_text(error)
-            self.changed.emit()
+                self._errors[provider_id] = failure_text(error)
+            self._changed()
             self.reload()
 
         self._runner.submit(action, succeeded, failed)
 
-    @Slot()
-    def refresh(self) -> None:
-        """刷新: sync the account now, then read the wallet, plans and orders again."""
-        summary = self._summary()
-        if summary is None or self._refreshing:
+    @Slot(str)
+    def refresh(self, provider_id: str) -> None:
+        """刷新: sync the account now."""
+        if self._summary(provider_id) is None or provider_id in self._refreshing:
             return
-        self._refreshing = True
+        self._refreshing.add(provider_id)
 
         def settle() -> None:
-            self._refreshing = False
+            self._refreshing.discard(provider_id)
 
-        def done(update: Updated) -> None:
-            self._synced(update)
-            self._read_extras()
-
-        self._act(self._accounts.sync(summary.provider.id), done, settle)
-
-    @Slot(int)
-    def use(self, remote_id: int) -> None:
-        """使用: that subscription's rules, its config downloaded first when it has none; a
-        running tunnel reloads (Accounts.use)."""
-        summary = self._summary()
-        if summary is None:
-            return
-
-        def done(_: ProfileList) -> None:
-            self.profilesChanged.emit()
-            self.applied.emit()
-            self.reload()
-
-        self._act(self._accounts.use(summary.provider.id, remote_id), done)
+        self._act(provider_id, self._accounts.sync(provider_id), self._synced, settle)
 
     # -- 退出登录 ------------------------------------------------------------------------------
-    @Slot()
-    def requestSignOut(self) -> None:
+    @Slot(str)
+    def requestSignOut(self, provider_id: str) -> None:
         """退出登录: work out what it removes, then ask the view to confirm it
         (docs/accounts.md §4.4)."""
-        summary = self._summary()
-        if summary is None or self._signing_out:
+        if self._summary(provider_id) is None or self._signing_out:
             return
 
         def ready(removal: ProviderRemoval) -> None:
             self._sign_out = removal
             self._sign_out_pending = True
-            self.changed.emit()
+            self._changed()
             self.signOutRequested.emit()
 
-        self._act(self._accounts.sign_out_removal(summary.provider.id), ready)
+        self._act(provider_id, self._accounts.sign_out_removal(provider_id), ready)
 
     @Property(str, notify=changed)
     def signOutTitle(self) -> str:
@@ -780,318 +555,23 @@ class AccountViewModel(QObject):
     @Slot()
     def confirmSignOut(self) -> None:
         """Sign out: the provider's subscriptions go, whose rules come next takes over, and
-        the page shows the next account, or goes when it was the last."""
+        its section goes; with none left, the page shows the sign-in steps."""
         if self._sign_out is None or not self._sign_out_pending:
             return
         self._sign_out_pending = False
-        self._signing_out = True
+        provider_id = self._sign_out.provider.id
+        self._signing_out = provider_id
 
         def settle() -> None:
-            self._signing_out = False
+            self._signing_out = ""
 
         def done(_: ProfileList) -> None:
             self.profilesChanged.emit()
             self.applied.emit()
             self.reload()
 
-        self._act(self._accounts.sign_out(self._sign_out.provider.id), done, settle)
+        self._act(provider_id, self._accounts.sign_out(provider_id), done, settle)
 
     @Slot()
     def cancelSignOut(self) -> None:
         self._sign_out_pending = False
-
-    # -- 此账户的订阅 --------------------------------------------------------------------------
-    @Property(QObject, constant=True)
-    def subscriptions(self) -> KeyedListModel:
-        """The account's subscriptions as SubscriptionRow items, by id."""
-        return self._subscriptions
-
-    @Property(int, notify=changed)
-    def subscriptionCount(self) -> int:
-        return len(self._subscriptions.rows)
-
-    def _subscription_rows(self, summary: AccountSummary, now: float) -> list[SubscriptionRow]:
-        rows = []
-        for subscription in summary.subscriptions:
-            status, tone = self._condition(summary, subscription, now)
-            in_use = subscription.id == summary.active
-            if in_use:
-                action = ""
-            elif not blocked(subscription, now):
-                action = ACTION_USE
-            elif subscription.condition(now) in (CONDITION_EXPIRED, CONDITION_TRAFFIC_USED_UP):
-                action = ACTION_RENEW
-            else:
-                action = ""  # stopped by the provider, or not started: nothing to do here
-            if subscription.expire_at is None:
-                expiry = self.tr("长期有效")
-            else:
-                expiry = self.tr("{date} 到期").format(date=fmt.date(subscription.expire_at))
-            rows.append(
-                SubscriptionRow(
-                    remoteId=subscription.id,
-                    name=self._name(summary, subscription),
-                    status=status,
-                    tone=tone,
-                    expiry=expiry,
-                    inUse=in_use,
-                    action=action,
-                )
-            )
-        return rows
-
-    # -- 钱包, 套餐, 订单 -----------------------------------------------------------------------
-    def _read_extras(self) -> None:
-        """Read the wallet, the plans and the latest orders of the account shown; a reply for
-        another account, or an earlier read, is dropped. What was read for this account stays
-        until the new answers come."""
-        summary = self._summary()
-        key = self._extras_key()
-        if key != self._extras_for:
-            self._wallet = _Read[Wallet]()
-            self._plans = _Read[tuple[PublicPlan, ...]]()
-            self._orders = _Read[tuple[OrderSummary, ...]]()
-        self._extras_for = key
-        self._extras += 1
-        generation = self._extras
-        self.changed.emit()
-        if summary is None or self._signed_out(summary):
-            return
-        provider_id = summary.provider.id
-
-        def current() -> bool:
-            return generation == self._extras
-
-        def reading[T](read: _Read[T], ask: Coroutine[Any, Any, T]) -> None:
-            def done(value: T) -> None:
-                read.value, read.error = value, None
-                self.changed.emit()
-
-            def failed(error: BaseException) -> None:
-                read.error = error
-                self.changed.emit()
-                self.reload()  # a refused session leaves the account signed out
-
-            self._runner.submit(ask, done, failed, is_current=current)
-
-        reading(self._wallet, self._accounts.wallet(provider_id))
-        reading(self._plans, self._accounts.plans(provider_id))
-        reading(self._orders, self._accounts.orders(provider_id, ORDERS))
-
-    def _note[T](self, read: _Read[T], signed_out: bool) -> tuple[str, bool]:
-        """What a group says instead of its rows: why, in danger when reading failed."""
-        if signed_out:
-            return self.tr("重新登录后显示"), False
-        if read.error is not None and read.value is None:
-            return failure_text(read.error), True
-        if read.value is None:
-            return self.tr("正在读取…"), False
-        return "", False
-
-    @Property(str, notify=changed)
-    def walletBalance(self) -> str:
-        return self._view.balance
-
-    @Property(str, notify=changed)
-    def walletPoints(self) -> str:
-        return self._view.points
-
-    @Property(str, notify=changed)
-    def walletLevel(self) -> str:
-        """等级: 「白银 · 优惠 5%」, as the user center writes it."""
-        return self._view.level
-
-    @Property(str, notify=changed)
-    def walletNote(self) -> str:
-        return self._view.wallet_note
-
-    @Property(bool, notify=changed)
-    def walletNoteDanger(self) -> bool:
-        return self._view.wallet_danger
-
-    @Property(QObject, constant=True)
-    def plans(self) -> KeyedListModel:
-        """The plans on sale as PlanRow items."""
-        return self._plan_rows
-
-    @Property(str, notify=changed)
-    def plansNote(self) -> str:
-        return self._view.plans_note
-
-    @Property(bool, notify=changed)
-    def plansNoteDanger(self) -> bool:
-        return self._view.plans_danger
-
-    @Property(QObject, constant=True)
-    def orders(self) -> KeyedListModel:
-        """The latest orders as OrderRow items, newest first."""
-        return self._order_rows
-
-    @Property(str, notify=changed)
-    def ordersNote(self) -> str:
-        return self._view.orders_note
-
-    @Property(bool, notify=changed)
-    def ordersNoteDanger(self) -> bool:
-        return self._view.orders_danger
-
-    @Property(bool, notify=changed)
-    def ordersPending(self) -> bool:
-        """An order waits for payment: the amounts leave room for its 去支付, so that they
-        line up (DESIGN.md "金额")."""
-        return any(row.pending for row in self._order_rows.rows)
-
-    def _level(self, wallet: Wallet) -> str:
-        level = wallet.level
-        if level is None:
-            return "—"
-        if not level.discount_percent:
-            return level.name
-        return self.tr("{level} · 优惠 {percent}%").format(
-            level=level.name, percent=level.discount_percent
-        )
-
-    def _per(self, period: str) -> str:
-        """What follows a price: its period, or nothing for a one-time price."""
-        per = {
-            PERIOD_MONTH: self.tr("/ 月"),
-            PERIOD_QUARTER: self.tr("/ 季"),
-            PERIOD_HALF_YEAR: self.tr("/ 半年"),
-            PERIOD_YEAR: self.tr("/ 年"),
-        }.get(period, "")
-        return f" {per}" if per else ""
-
-    def _plan_rows_of(
-        self, plans: tuple[PublicPlan, ...], currency: Currency | None
-    ) -> list[PlanRow]:
-        rows = []
-        for plan in plans:
-            parts = []
-            if plan.kind == PLAN_TRAFFIC_PACK:
-                parts.append(self.tr("流量包"))
-            if plan.traffic_bytes is None:
-                parts.append(self.tr("不限流量"))
-            elif plan.kind == PLAN_TRAFFIC_PACK or plan.reset_mode == RESET_NONE:
-                parts.append(fmt.size(plan.traffic_bytes))
-            else:
-                parts.append(self.tr("每月 {size}").format(size=fmt.size(plan.traffic_bytes)))
-            if plan.kind != PLAN_TRAFFIC_PACK:
-                if plan.device_limit:
-                    parts.append(self.tr("%n 台设备", "", plan.device_limit))
-                else:
-                    parts.append(self.tr("不限设备"))
-            prices = [
-                {"amount": fmt.money(p.amount, plan.currency, currency), "per": self._per(p.period)}
-                for p in plan.prices
-            ]
-            text = " · ".join(price["amount"] + price["per"] for price in prices)
-            rows.append(PlanRow(plan.id, plan.name, " · ".join(parts), prices, text, plan.sold_out))
-        return rows
-
-    def _kind(self, kind: str) -> str:
-        return {
-            ORDER_NEW: self.tr("新购"),
-            ORDER_RENEW: self.tr("续费"),
-            ORDER_CHANGE: self.tr("更换套餐"),
-            ORDER_TRAFFIC_PACK: self.tr("流量包"),
-            ORDER_TOPUP: self.tr("充值"),
-        }.get(kind, "")
-
-    def _period(self, period: str | None) -> str:
-        return {
-            PERIOD_MONTH: self.tr("月付"),
-            PERIOD_QUARTER: self.tr("季付"),
-            PERIOD_HALF_YEAR: self.tr("半年付"),
-            PERIOD_YEAR: self.tr("年付"),
-            PERIOD_ONE_TIME: self.tr("一次性"),
-        }.get(period or "", "")
-
-    def _order_rows_of(
-        self, orders: tuple[OrderSummary, ...], currency: Currency | None, now: float
-    ) -> list[OrderRow]:
-        rows = []
-        for order in orders:
-            kind = self._kind(order.kind)
-            if order.kind == ORDER_TOPUP or not order.plan_name:
-                title, parts = kind or order.kind, []
-            else:
-                title, parts = order.plan_name, [kind]
-            parts += [self._period(order.period), fmt.date(order.created_at)]
-            # Paid while the plan's servers are all taken: it opens by itself, never pay again.
-            if order.waiting:
-                parts.append(self.tr("有名额时自动开通，期限从开通时起算"))
-            # An unpaid order past its time is cancelled by the provider within minutes.
-            timed_out = order.pending and order.expires_at is not None and order.expires_at <= now
-            pending = order.pending and not timed_out
-            status = {
-                ORDER_PENDING: self.tr("已超时") if timed_out else self.tr("待支付"),
-                ORDER_COMPLETED: self.tr("已付款待分配") if order.waiting else self.tr("已完成"),
-                ORDER_CANCELLED: self.tr("已取消"),
-                ORDER_REFUNDED: self.tr("已退款"),
-            }.get(order.status, order.status)
-            # What is left to pay, waiting for payment; otherwise the order's total.
-            amount = order.amount if pending else order.total
-            rows.append(
-                OrderRow(
-                    orderId=order.id,
-                    title=title,
-                    detail=" · ".join(p for p in parts if p),
-                    amount=fmt.money(amount, order.currency, currency),
-                    status=status,
-                    pending=pending,
-                    waiting=order.waiting,
-                )
-            )
-        return rows
-
-    # -- the view ----------------------------------------------------------------------------
-    def _rebuild(self) -> None:
-        """Make what the page shows from what is known now."""
-        now = self._clock()
-        summary = self._summary()
-        view = _View()
-        view.options = [
-            {"value": s.provider.id, "label": s.provider.name, "note": s.provider.account}
-            for s in self._summaries
-        ]
-        view.status, view.tone = self._status(summary)
-        signed_out = self._signed_out(summary)
-        if summary is not None and signed_out:
-            signed_out_status = account_status(summary.state)
-            view.sign_in = signed_out_status.text
-            view.sign_in_danger = signed_out_status.danger
-        current = self._current(summary, now) if summary is not None else None
-        if summary is not None and current is not None:
-            view.current = current
-            view.current_name = self._name(summary, current)
-            view.current_status, view.current_tone = self._condition(summary, current, now)
-            if current.total:
-                view.usage = fmt.usage(current.used, current.total)
-                view.has_quota = True
-                view.used_fraction = min(current.used / current.total, 1.0)
-            else:
-                view.usage = self.tr("{used} · 不限流量").format(used=fmt.size(current.used))
-            view.reset = self._reset(current)
-            view.expiry = self._expiry(current)
-            view.devices = self._devices(current)
-            view.auto_renew = current.auto_renew if self._renewing is None else self._renewing
-        site = summary.site if summary is not None else None
-        currency = site.currency if site is not None else None
-        view.wallet_note, view.wallet_danger = self._note(self._wallet, signed_out)
-        if (wallet := self._wallet.value) is not None and not signed_out:
-            view.balance = fmt.money(wallet.balance, wallet.currency, currency)
-            view.points = f"{wallet.points:,}"
-            view.level = self._level(wallet)
-        view.plans_note, view.plans_danger = self._note(self._plans, signed_out)
-        plans = self._plans.value if not signed_out else None
-        if plans is not None and not plans:
-            view.plans_note = self.tr("暂无在售的套餐")
-        view.orders_note, view.orders_danger = self._note(self._orders, signed_out)
-        orders = self._orders.value if not signed_out else None
-        if orders is not None and not orders:
-            view.orders_note = self.tr("没有订单")
-        self._view = view
-        rows = self._subscription_rows(summary, now) if summary is not None else []
-        self._subscriptions.sync(rows)
-        self._plan_rows.sync(self._plan_rows_of(plans or (), currency))
-        self._order_rows.sync(self._order_rows_of(orders or (), currency, now))

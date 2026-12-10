@@ -10,8 +10,8 @@ Switch {
     signal requested(bool on)
 
     checked: value
-    implicitWidth: 40
-    implicitHeight: 24
+    implicitWidth: 36
+    implicitHeight: 20
     padding: 0
     spacing: 0
     opacity: enabled ? 1 : Theme.disabledOpacity
@@ -23,20 +23,32 @@ Switch {
     }
 
     indicator: Rectangle {
-        implicitWidth: 40
-        implicitHeight: 24
+        implicitWidth: 36
+        implicitHeight: 20
         x: 0
         y: (control.height - height) / 2
         radius: height / 2
-        color: control.checked ? Theme.primary : Theme.borderControl
+        color: control.checked ? Theme.primary : Theme.controlTrack
+
+        // The thumb's light shadow.
+        Rectangle {
+            width: 16
+            height: 16
+            radius: 8
+            y: 3
+            x: thumb.x
+            color: Theme.shadowSegment
+        }
 
         Rectangle {
-            width: 18
-            height: 18
-            radius: 9
-            y: 3
-            x: control.checked ? parent.width - width - 3 : 3
-            color: Theme.surface
+            id: thumb
+
+            width: 16
+            height: 16
+            radius: 8
+            y: 2
+            x: control.checked ? parent.width - width - 2 : 2
+            color: "#FFFFFF"
 
             Behavior on x {
                 NumberAnimation {
@@ -47,7 +59,7 @@ Switch {
         }
 
         FocusRing {
-            targetRadius: 12
+            targetRadius: 10
             visible: control.visualFocus
         }
     }

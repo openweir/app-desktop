@@ -9,5 +9,5 @@ Rectangle {
     radius: targetRadius + 4
     color: "transparent"
     border.width: 2
-    border.color: Theme.primary
+    border.color: Theme.focus
 }

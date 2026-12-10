@@ -2,7 +2,8 @@
 what models/provider/api.py asks the way api-edge and Better Auth do: the public site, sign-in
 methods and captcha; sign-in by email or user name and password, the two-factor step with its
 cookie and Origin check, email codes, sign-out; me; billing (subscriptions, auto-renew,
-devices, wallet, plans, orders); the signed-in config and the token link.
+devices); the signed-in config and the token link. The app reads no wallet, plans or orders,
+so it serves none.
 
 Switches change what it answers: ``access`` (link, both, app), a subscription's fields,
 ``scenes`` (captcha), ``revoke`` (401 for every token), ``fail`` and ``redirect`` (any status,
@@ -23,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import quote, urlsplit
 
 NOW = 1_800_000_000.0
 DAY = 86400.0
@@ -150,9 +151,6 @@ class FakeProvider:
         self.config = CONFIG
         self.users: dict[str, FakeUser] = {}
         self.subscriptions: dict[int, dict[str, Any]] = {}
-        self.wallets: dict[str, dict[str, Any]] = {}
-        self.plans: list[dict[str, Any]] = []
-        self.orders: dict[str, list[dict[str, Any]]] = {}
         self.sessions: dict[str, str] = {}  # raw token: user id
         self.codes: dict[str, str] = {}  # email: the code sent
         self.link_tokens: dict[str, int] = {}
@@ -209,66 +207,6 @@ class FakeProvider:
         )
         self.add_user(FakeUser("user-2", "other@example.com", PASSWORD))
         self.add_subscription("user-2", 11, planId="pro", planName="专业版")
-        self.wallets[user.id] = {
-            "userId": user.id,
-            "currency": "CNY",
-            "balance": 1500,
-            "points": 120,
-            "commission": 0,
-            "totalSpent": 9900,
-            "paidDays": 90,
-            "level": {
-                "id": "silver",
-                "name": "白银",
-                "minSpent": 5000,
-                "minDays": None,
-                "discountPercent": 5,
-            },
-            "levelOverride": None,
-            "nextLevel": {
-                "id": "gold",
-                "name": "黄金",
-                "minSpent": 20000,
-                "minDays": 365,
-                "discountPercent": 10,
-            },
-        }
-        self.plans = [
-            {
-                "id": "pro",
-                "kind": "subscription",
-                "name": "专业版",
-                "description": "100 GiB 每月",
-                "prices": [
-                    {"period": "month", "amount": 1500},
-                    {"period": "year", "amount": 15000},
-                ],
-                "trafficBytes": 100 * GIB,
-                "speedLimit": 0,
-                "deviceLimit": 3,
-                "resetMode": "purchase_day",
-                "tags": ["推荐"],
-                "soldOut": False,
-            },
-            {
-                "id": "pack-50",
-                "kind": "traffic_pack",
-                "name": "流量包 50 GiB",
-                "description": None,
-                "prices": [{"period": "one_time", "amount": 500}],
-                "trafficBytes": 50 * GIB,
-                "speedLimit": 0,
-                "deviceLimit": 0,
-                "resetMode": "none",
-                "tags": [],
-                "soldOut": True,
-            },
-        ]
-        self.orders[user.id] = [
-            self.order("o-3", "renew", "pending", amount=1500, planId="pro", period="month"),
-            self.order("o-2", "withdrawal", "completed", amount=0),
-            self.order("o-1", "new", "completed", amount=1500, planId="pro", period="month"),
-        ]
 
     def add_user(self, user: FakeUser) -> FakeUser:
         with self._lock:
@@ -309,12 +247,11 @@ class FakeProvider:
 
     def move_to(self, now: float) -> None:
         """Date everything around ``now`` rather than NOW, for a window that runs by the real
-        clock (scripts/preview.py, the account page's tests): subscriptions start, reset and
-        expire, and orders were placed, as long before or after it."""
+        clock (scripts/preview.py, the 账号 page's tests): subscriptions start, reset and expire
+        as long before or after it."""
         shift = now - self.now
         with self._lock:
-            items = [*self.subscriptions.values(), *(o for x in self.orders.values() for o in x)]
-            for item in items:
+            for item in self.subscriptions.values():
                 for key, value in item.items():
                     if isinstance(value, str) and (key.endswith("At") or key == "periodStart"):
                         moved = datetime.fromisoformat(value).timestamp() + shift
@@ -331,38 +268,6 @@ class FakeProvider:
     def update_subscription(self, remote_id: int, **fields: Any) -> None:
         with self._lock:
             self.subscriptions[remote_id].update(fields)
-
-    @staticmethod
-    def order(order_id: str, kind: str, status: str, **fields: Any) -> dict[str, Any]:
-        order: dict[str, Any] = {
-            "id": order_id,
-            "currency": "CNY",
-            "kind": kind,
-            "planId": None,
-            "period": None,
-            "subscriptionId": None,
-            "price": fields.get("amount", 0),
-            "discount": 0,
-            "credit": 0,
-            "pointsUsed": 0,
-            "pointsAmount": 0,
-            "balanceUsed": 0,
-            "amount": 0,
-            "status": status,
-            "planName": "专业版" if fields.get("planId") else None,
-            "paidAmount": 0,
-            "pointsEarned": 0,
-            "paidDays": 0,
-            "channelId": None,
-            "expiresAt": iso(NOW + DAY),
-            "paidAt": iso(NOW - DAY) if status == "completed" else None,
-            "delivery": None,
-            "deliveryReason": None,
-            "createdAt": iso(NOW - DAY),
-            "updatedAt": iso(NOW - DAY),
-        }
-        order.update(fields)
-        return order
 
     def link(self, remote_id: int, base: str | None = None) -> str:
         """The token link of a subscription, on this server or ``base``."""
@@ -471,9 +376,6 @@ class FakeProvider:
             ("POST", "/api/auth/sign-out"): ("sign_out", self._sign_out),
             ("GET", "/api/v1/app/me"): ("me", self._me),
             ("GET", "/api/v1/app/billing/subscriptions"): ("subscriptions", self._subscriptions),
-            ("GET", "/api/v1/app/billing/wallet"): ("wallet", self._wallet),
-            ("GET", "/api/v1/app/billing/plans"): ("plans", self._plans),
-            ("GET", "/api/v1/app/billing/orders"): ("orders", self._orders),
         }
         if (method, path) in fixed:
             return fixed[method, path]
@@ -712,36 +614,6 @@ class FakeProvider:
                 ],
             },
         )
-
-    def _wallet(self, request: Recorded) -> _Answer:
-        user = self._user(request)
-        wallet = self.wallets.get(user.id) or {
-            "userId": user.id,
-            "currency": "CNY",
-            "balance": 0,
-            "points": 0,
-            "commission": 0,
-            "totalSpent": 0,
-            "paidDays": 0,
-            "level": None,
-            "levelOverride": None,
-            "nextLevel": None,
-        }
-        return _Answer(200, wallet)
-
-    def _plans(self, request: Recorded) -> _Answer:
-        # Public: a bad token is no error, the user just sees the public plans.
-        return _Answer(200, {"currency": "CNY", "plans": self.plans})
-
-    def _orders(self, request: Recorded) -> _Answer:
-        user = self._user(request)
-        query = {k: v[0] for k, v in parse_qs(request.query).items()}
-        page, size = int(query.get("page", "1")), int(query.get("pageSize", "20"))
-        if not (page >= 1 and 1 <= size <= 100):
-            return _error(400, "VALIDATION_ERROR", "Invalid page")
-        mine = [o for o in self.orders.get(user.id, []) if o["kind"] != "withdrawal"]
-        start = (page - 1) * size
-        return _Answer(200, {"items": mine[start : start + size], "total": len(mine)})
 
     # -- configs -----------------------------------------------------------------------------
     def _rendered(self, subscription: dict[str, Any]) -> _Answer:

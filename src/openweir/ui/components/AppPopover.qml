@@ -77,14 +77,15 @@ Popup {
     background: Item {
         OverlayShadow {
             anchors.fill: parent
+            radius: Theme.radiusLg
         }
 
         Rectangle {
             anchors.fill: parent
-            radius: Theme.radiusMd
-            color: Theme.surface
-            border.width: 1
-            border.color: Theme.border
+            radius: Theme.radiusLg
+            color: Theme.menu
+            border.width: 0.5
+            border.color: Theme.overlayLine
         }
     }
 }

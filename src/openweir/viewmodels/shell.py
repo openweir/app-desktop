@@ -1,10 +1,10 @@
-"""Shell ViewModel: the sidebar's pages and the service status shown under them."""
+"""Shell ViewModel: the rail's pages, and the service's status that the settings page shows."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 from PySide6.QtQml import QmlElement, QmlUncreatable
 
 from openweir.host.base import HostInfo, TunnelHost
@@ -17,35 +17,33 @@ QML_IMPORT_NAME = "OpenWeir"
 QML_IMPORT_MAJOR_VERSION = 1
 
 PAGES = (
-    {"id": "overview", "label": QT_TRANSLATE_NOOP("ShellViewModel", "概览"), "icon": "overview"},
-    {"id": "proxies", "label": QT_TRANSLATE_NOOP("ShellViewModel", "代理"), "icon": "proxies"},
+    {"id": "home", "label": QT_TRANSLATE_NOOP("ShellViewModel", "首页"), "icon": "home"},
+    {"id": "routing", "label": QT_TRANSLATE_NOOP("ShellViewModel", "规则"), "icon": "routing"},
+    {"id": "activity", "label": QT_TRANSLATE_NOOP("ShellViewModel", "活动"), "icon": "activity"},
+    {"id": "accounts", "label": QT_TRANSLATE_NOOP("ShellViewModel", "账号"), "icon": "account"},
     {"id": "profiles", "label": QT_TRANSLATE_NOOP("ShellViewModel", "订阅"), "icon": "profiles"},
-    {"id": "routing", "label": QT_TRANSLATE_NOOP("ShellViewModel", "分流"), "icon": "routing"},
-    {
-        "id": "connections",
-        "label": QT_TRANSLATE_NOOP("ShellViewModel", "连接"),
-        "icon": "connections",
-    },
-    {"id": "logs", "label": QT_TRANSLATE_NOOP("ShellViewModel", "日志"), "icon": "logs"},
-    {"id": "account", "label": QT_TRANSLATE_NOOP("ShellViewModel", "账户"), "icon": "account"},
     {"id": "settings", "label": QT_TRANSLATE_NOOP("ShellViewModel", "设置"), "icon": "settings"},
 )
-# Pages that list what only a running core answers: the sidebar leaves them out until the
-# tunnel runs (D27), and the window leaves them for the overview when it stops.
-TUNNEL_PAGES = frozenset({"proxies"})
-# Pages of the provider accounts: the sidebar lists them while there is one, signed in or
-# not (DESIGN.md "侧栏导航"), and the window leaves them for the subscriptions page, whose 添加
-# signs in again, when the last one signs out.
-ACCOUNT_PAGES = frozenset({"account"})
+# The rail's labels, where its 62px leave room for a short word only (DESIGN.md "术语"); the
+# full names above are the tabs' accessible names and the pages' titles.
+SHORT_LABELS = {
+    "home": QT_TRANSLATE_NOOP("Rail", "首页"),
+    "routing": QT_TRANSLATE_NOOP("Rail", "规则"),
+    "activity": QT_TRANSLATE_NOOP("Rail", "活动"),
+    "accounts": QT_TRANSLATE_NOOP("Rail", "账号"),
+    "profiles": QT_TRANSLATE_NOOP("Rail", "订阅"),
+    "settings": QT_TRANSLATE_NOOP("Rail", "设置"),
+}
 SERVICE_POLL_MS = 10_000
 
 
 @dataclass(frozen=True)
 class PageRow:
-    """One page in the sidebar."""
+    """One page in the rail."""
 
     page: str
-    label: str
+    label: str  # the rail's, short
+    name: str  # the page's full name
     iconName: str
 
     @property
@@ -61,10 +59,6 @@ class ShellViewModel(QObject):
     currentPageChanged = Signal()
     serviceChanged = Signal()
     tunnelChanged = Signal()
-    # The current page goes from the sidebar and gives way to the page named next: the
-    # overview when the tunnel stopped under it, the subscriptions page when the last
-    # provider account signed out under it. The window moves the keyboard focus off it first.
-    leavingPage = Signal(str)
 
     def __init__(
         self,
@@ -75,9 +69,8 @@ class ShellViewModel(QObject):
         super().__init__(parent)
         self._host = host
         self._runner = runner
-        self._current_page = "overview"
+        self._current_page = "home"
         self._tunnel_running = False
-        self._has_accounts = False
         # Rows update in place, so the other tabs keep their delegates and the keyboard focus.
         self._pages = KeyedListModel([f.name for f in fields(PageRow)], self)
         self._sync_pages()
@@ -103,53 +96,30 @@ class ShellViewModel(QObject):
 
     @Property(QObject, constant=True)
     def pages(self) -> KeyedListModel:
-        """The sidebar's pages as PageRow items, in order; TUNNEL_PAGES only while the
-        tunnel runs, ACCOUNT_PAGES only while there is a provider account."""
+        """The rail's pages as PageRow items, in order."""
         return self._pages
 
     def _sync_pages(self) -> None:
         self._pages.sync(
             [
-                PageRow(page["id"], self.tr(page["label"]), page["icon"])
+                PageRow(
+                    page["id"],
+                    QCoreApplication.translate("Rail", SHORT_LABELS[page["id"]]),
+                    self.tr(page["label"]),
+                    page["icon"],
+                )
                 for page in PAGES
-                if self._shows(page["id"])
             ]
         )
 
-    def _shows(self, page: str) -> bool:
-        if page in TUNNEL_PAGES:
-            return self._tunnel_running
-        if page in ACCOUNT_PAGES:
-            return self._has_accounts
-        return True
-
-    def _leave(self, page: str) -> None:
-        """Give the current page up for ``page``, the focus moved off it first."""
-        self.leavingPage.emit(page)
-        self._current_page = page
-        self.currentPageChanged.emit()
-
     def tunnel_running(self, running: bool) -> None:
         """Whether a running core answers: the tunnel is up and the connection switch is
-        not on its way (OverviewViewModel). TUNNEL_PAGES show only then."""
+        not on its way (OverviewViewModel); the home's server panel lists its groups only
+        then."""
         if running == self._tunnel_running:
             return
         self._tunnel_running = running
-        if not running and self._current_page in TUNNEL_PAGES:
-            self._leave("overview")
-        self._sync_pages()
         self.tunnelChanged.emit()
-
-    def has_accounts(self, present: bool) -> None:
-        """Whether a provider account is here (AccountViewModel): ACCOUNT_PAGES show only
-        then. The last one signed out under the account page, the window goes to the
-        subscriptions page (docs/accounts.md §7.1)."""
-        if present == self._has_accounts:
-            return
-        self._has_accounts = present
-        if not present and self._current_page in ACCOUNT_PAGES:
-            self._leave("profiles")
-        self._sync_pages()
 
     @Property(bool, notify=tunnelChanged)
     def tunnelRunning(self) -> bool:
@@ -165,9 +135,9 @@ class ShellViewModel(QObject):
 
     @Slot(str)
     def setPage(self, page: str) -> None:
-        """Show ``page``; one the sidebar does not list now stays closed."""
+        """Show ``page``; one the rail does not list stays closed."""
         known = any(p["id"] == page for p in PAGES)
-        if page != self._current_page and known and self._shows(page):
+        if page != self._current_page and known:
             self._current_page = page
             self.currentPageChanged.emit()
 

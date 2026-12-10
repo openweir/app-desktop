@@ -127,7 +127,7 @@ AppDialog {
             visible: text !== ""
             text: dialog.routing.planError
             role: Theme.type.caption
-            color: Theme.danger
+            color: Theme.dangerText
             wrapMode: Text.Wrap
         }
     }

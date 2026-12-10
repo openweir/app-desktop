@@ -14,21 +14,16 @@ from openweir.models.provider import (
     AccountsService,
     AccountSummary,
     Currency,
-    Level,
-    OrderSummary,
-    Price,
     Probe,
     ProviderApi,
     ProviderError,
     ProviderRecord,
     ProviderState,
-    PublicPlan,
     RemoteSubscription,
     Session,
     SignInOptions,
     Site,
     TwoFactorChallenge,
-    Wallet,
     types,
 )
 
@@ -76,9 +71,6 @@ def test_values_are_frozen() -> None:
         TwoFactorChallenge(ORIGIN, "user@example.com", (types.TWO_FACTOR_TOTP,), NOW),
         ProviderRecord("p1", ORIGIN, "示例服务商", "user@example.com", "user-1"),
         subscription(),
-        Wallet("CNY", balance=1500, level=Level("gold", "黄金", discount_percent=5)),
-        PublicPlan("pro", types.PLAN_SUBSCRIPTION, "专业版", "CNY", (Price("month", 1500),)),
-        OrderSummary("2026112300001", types.ORDER_NEW, types.ORDER_PENDING, "CNY", 1500, NOW),
     ]
     for value in values:
         first = dataclasses.fields(value)[0].name
@@ -238,12 +230,6 @@ def test_states() -> None:
     )
 
 
-def test_order_pending() -> None:
-    order = OrderSummary("1", types.ORDER_RENEW, types.ORDER_PENDING, "CNY", 1500, NOW)
-    assert order.pending
-    assert not dataclasses.replace(order, status=types.ORDER_COMPLETED).pending
-
-
 def test_the_interfaces() -> None:
     assert get_protocol_members(ProviderApi) == {
         "site",
@@ -257,9 +243,6 @@ def test_the_interfaces() -> None:
         "subscriptions",
         "subscription",
         "set_auto_renew",
-        "wallet",
-        "plans",
-        "orders",
         "config",
         "link",
     }
@@ -279,8 +262,5 @@ def test_the_interfaces() -> None:
         "sign_out_removal",
         "sign_out",
         "fetch",
-        "wallet",
-        "plans",
-        "orders",
         "set_auto_renew",
     }

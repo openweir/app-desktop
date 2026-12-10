@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import QtQuick.Templates as T
 import OpenWeir
 import "components"
 import "pages"
@@ -14,6 +13,7 @@ ApplicationWindow {
     required property ShellViewModel shellViewModel
     required property OverviewViewModel overviewViewModel
     required property ProxiesViewModel proxiesViewModel
+    required property FlagsViewModel flagsViewModel
     required property ProfilesViewModel profilesViewModel
     required property RoutingViewModel routingViewModel
     required property Appearance appearance
@@ -61,7 +61,8 @@ ApplicationWindow {
             holdsPages = false
         }
         desktopViewModel.releaseWindow(window)
-        // The sidebar, the caption buttons and the pages a dialog kept draw their shapes anew.
+        // The rail, Windows' title row and caption buttons, and the pages a dialog kept draw
+        // their shapes anew.
         Graphics.renew()
     }
 
@@ -71,9 +72,9 @@ ApplicationWindow {
     minimumHeight: Theme.windowMinHeight
     visible: !desktopViewModel.startHidden
     title: Qt.application.name
-    // No system title bar on macOS and Windows: the sidebar and the pages run up to the top
-    // edge, under the title band (DESIGN.md "顶部区域"), which keeps clear of the traffic lights
-    // itself. Linux keeps the system's title bar, the band below it.
+    // No system title bar on macOS and Windows (DESIGN.md "顶部区域"): on macOS the rail and the
+    // pages run up to the top edge, the traffic lights in the rail; on Windows the window's own
+    // title row is above them. Linux keeps the system's title bar, the band below it.
     flags: desktopViewModel.titleBar.windowFlags
     topPadding: 0
     color: Theme.background
@@ -147,7 +148,7 @@ ApplicationWindow {
     }
 
     // What the pages keep while the window lets them go. The ViewModels hold the rest of what
-    // they show, such as the proxies page's group and the search fields.
+    // they show, such as the server panel's group and the search fields.
     QtObject {
         id: kept
 
@@ -215,36 +216,14 @@ ApplicationWindow {
         overview: window.overviewViewModel
     }
 
-    ProviderSignInDialog {
-        id: providerSignInDialog
-
-        signIn: window.providerSignInViewModel
-        // 从链接导入: the subscriptions page opens its link form once the dialog has gone, for
-        // the link the user copies from the provider's user center.
-        onClosed: {
-            if (!importAfterClose)
-                return
-            importAfterClose = false
-            window.shellViewModel.setPage("profiles")
-            window.profilesViewModel.prefillImport("", "")
-        }
-    }
-
-    // Signing in to a provider: from the subscriptions page's 添加 menu, the account page or
-    // an openweir://provider link. The control it was asked from gets the focus back; a
-    // menu's item hands it to the menu's trigger.
+    // Signing in to a provider: 重新登录… or an openweir://provider link opens the sign-in steps
+    // on the 账号 page, which the shell has switched to; the page takes the focus to them.
     Connections {
         target: window.providerSignInViewModel
 
         function onOpenRequested() {
             if (!window.visible)
                 window.present()
-            const focused = window.activeFocusItem
-            const menu = (focused as T.MenuItem)?.menu as AppMenu
-            if (menu?.trigger)
-                providerSignInDialog.start(menu.trigger, menu.triggerFocusReason)
-            else
-                providerSignInDialog.start(focused, Focus.reasonAfter(focused))
         }
     }
 
@@ -253,10 +232,10 @@ ApplicationWindow {
 
         function onExtensionSetupRequested() {
             const focused = window.visible ? window.activeFocusItem : null
-            window.shellViewModel.setPage("overview")
+            window.shellViewModel.setPage("home")
             window.present()
-            const overview = overviewLoader.item as OverviewPage
-            const from = Focus.within(focused, overview) ? focused : overview.connectionControl
+            const home = homeLoader.item as HomePage
+            const from = Focus.within(focused, home) ? focused : home.connectionControl
             if (!extensionSetupDialog.visible)
                 extensionSetupDialog.show(from)
         }
@@ -277,43 +256,33 @@ ApplicationWindow {
         }
     }
 
-    // A page goes from the sidebar under the window and gives way to `next`. The tunnel
-    // stopped under a page that needs it, which gives way to the overview: focus on the page
-    // moves to the overview's tab, with its ring if the keyboard had put it there. The last
-    // provider account signed out under the account page, which gives way to the
-    // subscriptions page: focus on the page or its tab moves to 添加 there, which signs in
-    // again (DESIGN.md "侧栏导航"), once that page shows.
-    Connections {
-        target: window.shellViewModel
+    // Windows: the title row above the rail and the pages, with the app's mark and name on the
+    // left and the caption buttons on the right (DESIGN.md "顶部区域").
+    WindowsTitleRow {
+        id: titleRow
 
-        function onLeavingPage(next: string) {
-            const focused = window.activeFocusItem
-            const leaving = pages.children[window.shellViewModel.pageIndex]
-            const reason = Focus.reasonAfter(focused)
-            if (next !== "profiles") {
-                if (focused && Focus.within(focused, leaving))
-                    sidebar.tab(next)?.forceActiveFocus(reason)
-                return
-            }
-            const add = (profilesLoader.item as ProfilesPage)?.addButton ?? null
-            if (!add || (accountLoader.item as AccountPage)?.handFocus(add))
-                return
-            if (focused && (Focus.within(focused, leaving) || focused === sidebar.tab("account")))
-                Qt.callLater(() => add.forceActiveFocus(reason))
-        }
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        visible: TitleBand.windows
+        height: visible ? Theme.windowsTitlebarHeight : 0
     }
 
     RowLayout {
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: titleRow.bottom
+        anchors.bottom: parent.bottom
         spacing: 0
 
         Sidebar {
             id: sidebar
 
             Layout.fillHeight: true
-            Layout.preferredWidth: Theme.sidebarWidth
+            Layout.preferredWidth: Theme.railWidth
+            Layout.margins: Theme.railMargin
+            Layout.topMargin: TitleBand.windows ? 0 : Theme.railMargin
             shell: window.shellViewModel
-            routing: window.routingViewModel
         }
 
         StackLayout {
@@ -324,34 +293,16 @@ ApplicationWindow {
             currentIndex: window.shellViewModel.pageIndex
 
             PageLoader {
-                id: overviewLoader
+                id: homeLoader
 
                 active: window.holdsPages
 
-                sourceComponent: OverviewPage {
+                sourceComponent: HomePage {
                     overview: window.overviewViewModel
+                    proxies: window.proxiesViewModel
+                    flags: window.flagsViewModel
                     profiles: window.profilesViewModel
                     routing: window.routingViewModel
-                    shell: window.shellViewModel
-                }
-            }
-
-            PageLoader {
-                active: window.holdsPages
-
-                sourceComponent: ProxiesPage {
-                    proxies: window.proxiesViewModel
-                }
-            }
-
-            PageLoader {
-                id: profilesLoader
-
-                active: window.holdsPages
-
-                sourceComponent: ProfilesPage {
-                    profiles: window.profilesViewModel
-                    Component.onCompleted: restoreImport(kept.importForm)
                 }
             }
 
@@ -370,26 +321,31 @@ ApplicationWindow {
             PageLoader {
                 active: window.holdsPages
 
-                sourceComponent: ConnectionsPage {
+                sourceComponent: ActivityPage {
                     connections: window.connectionsViewModel
-                }
-            }
-
-            PageLoader {
-                active: window.holdsPages
-
-                sourceComponent: LogsPage {
                     logs: window.logsViewModel
+                    overview: window.overviewViewModel
                 }
             }
 
             PageLoader {
-                id: accountLoader
+                active: window.holdsPages
+
+                sourceComponent: AccountsPage {
+                    account: window.accountViewModel
+                    signIn: window.providerSignInViewModel
+                    profiles: window.profilesViewModel
+                }
+            }
+
+            PageLoader {
+                id: profilesLoader
 
                 active: window.holdsPages
 
-                sourceComponent: AccountPage {
-                    account: window.accountViewModel
+                sourceComponent: ProfilesPage {
+                    profiles: window.profilesViewModel
+                    Component.onCompleted: restoreImport(kept.importForm)
                 }
             }
 
@@ -398,6 +354,7 @@ ApplicationWindow {
 
                 sourceComponent: SettingsPage {
                     settings: window.settingsViewModel
+                    shell: window.shellViewModel
                     overview: window.overviewViewModel
                     about: window.aboutViewModel
                     backup: window.backupViewModel
@@ -415,4 +372,5 @@ ApplicationWindow {
         visible: TitleBand.windows
         titleBar: window.desktopViewModel.titleBar
     }
+
 }

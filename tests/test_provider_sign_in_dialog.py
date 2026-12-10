@@ -1,18 +1,18 @@
-"""The provider sign-in dialog (ProviderSignInDialog.qml, DESIGN.md "服务商登录对话框") in the
-main window, against a stand-in for api-edge on 127.0.0.1: its widths, where the focus goes on
-each step, the keyboard alone, what screen readers are told, and where 从链接导入 and an
-openweir://provider link lead. The steps' logic is tested in test_provider_sign_in.py."""
+"""Signing in to a provider in place on the 账号 page (ProviderSignInSteps.qml, DESIGN.md
+"服务商登录") in the main window, against a stand-in for api-edge on 127.0.0.1: where the focus
+goes on each step, the keyboard alone, what screen readers are told, putting the steps away,
+and where 从链接导入 and an openweir://provider link lead. The steps' logic is tested in
+test_provider_sign_in.py."""
 
 from __future__ import annotations
 
-import asyncio
 import threading
 from collections.abc import Iterator
 from typing import Any
 from urllib.parse import quote
 
 import pytest
-from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtCore import QRectF, Qt, QUrl
 from PySide6.QtGui import QAccessible
 from PySide6.QtQuick import QQuickItem
 from pytestqt.qtbot import QtBot
@@ -20,10 +20,11 @@ from pytestqt.qtbot import QtBot
 from openweir.viewmodels import provider_sign_in
 from tests.support.provider_server import EMAIL, GIB, PASSWORD, FakeProvider
 from tests.support.simulated import SAMPLE_CONFIG
-from tests.support.window import Loaded, accessible, find_all, kind
+from tests.support.window import Loaded, accessible, find, find_all, kind
 
 Role = QAccessible.Role
 COMMA = "，"  # noqa: RUF001  # between the parts of what a screen reader is told
+WAIT = 10_000
 
 
 @pytest.fixture
@@ -51,17 +52,22 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return opened
 
 
-def dialog(loaded: Loaded) -> QObject:
-    return next(
-        child
-        for child in loaded.window.findChildren(QObject)
-        if child.metaObject().className().startswith("ProviderSignInDialog_")
-    )
+def page(qtbot: QtBot, loaded: Loaded) -> QQuickItem:
+    """The 账号 page, shown; with no account yet, it is the steps."""
+    loaded.view_models.shell.setPage("accounts")
+    found = loaded.item(lambda i: kind(i) == "AccountsPage")
+    qtbot.waitUntil(lambda: steps(loaded) is not None, timeout=WAIT)
+    return found
+
+
+def steps(loaded: Loaded) -> QQuickItem | None:
+    return find(loaded.window.contentItem(), lambda i: kind(i) == "ProviderSignInSteps")
 
 
 def shown(loaded: Loaded, test: Any) -> list[QQuickItem]:
-    """What the dialog shows that passes ``test``."""
-    return find_all(dialog(loaded).property("contentItem"), test)
+    """What the steps show that passes ``test``."""
+    found = steps(loaded)
+    return find_all(found, test) if found is not None else []
 
 
 def button(loaded: Loaded, text: str) -> QQuickItem:
@@ -71,10 +77,9 @@ def button(loaded: Loaded, text: str) -> QQuickItem:
     return found
 
 
-def opened(qtbot: QtBot, loaded: Loaded) -> QObject:
-    box = dialog(loaded)
-    qtbot.waitUntil(lambda: box.property("opened"))
-    return box
+def heading(loaded: Loaded) -> str:
+    (found,) = shown(loaded, lambda i: kind(i) == "UiText" and accessible(i).role == Role.Heading)
+    return found.property("text")
 
 
 def drain(qtbot: QtBot, loaded: Loaded) -> None:
@@ -86,16 +91,7 @@ def drain(qtbot: QtBot, loaded: Loaded) -> None:
         return None
 
     loaded.view_models.runner.submit(nothing(), lambda _: done.append(True))
-    qtbot.waitUntil(lambda: bool(done), timeout=10_000)
-
-
-def page_button(qtbot: QtBot, loaded: Loaded) -> QQuickItem:
-    """The subscriptions page's 添加, focused as the keyboard would."""
-    loaded.view_models.shell.setPage("profiles")
-    qtbot.wait(100)
-    found = loaded.item(lambda i: kind(i) == "MenuButton" and i.property("text") == "添加")
-    found.forceActiveFocus(Qt.FocusReason.TabFocusReason)
-    return found
+    qtbot.waitUntil(lambda: bool(done), timeout=WAIT)
 
 
 def focused_field(loaded: Loaded) -> str:
@@ -110,26 +106,29 @@ def focused_field(loaded: Loaded) -> str:
     return accessible(item).name
 
 
+def to_sign_in(qtbot: QtBot, loaded: Loaded, provider: FakeProvider) -> None:
+    """The address typed into the first step, and 继续."""
+    page(qtbot, loaded)
+    (field,) = shown(loaded, lambda i: kind(i) == "AppTextField")
+    field.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    loaded.type(qtbot, provider.base)
+    loaded.key(qtbot, Qt.Key.Key_Return)  # 继续
+    vm = loaded.view_models.provider_sign_in
+    qtbot.waitUntil(lambda: vm.property("step") == "sign_in", timeout=WAIT)
+
+
 @pytest.mark.usefixtures("screen_reader")
 def test_signing_in_and_picking_by_keyboard_alone(
     qtbot: QtBot, provider: FakeProvider, loaded: Loaded
 ) -> None:
     vm = loaded.view_models.provider_sign_in
-    start = page_button(qtbot, loaded)
-    vm.open("")
-    box = opened(qtbot, loaded)
-    assert box.property("width") == 400
-    assert box.property("title") == "登录服务商"
-    assert focused_field(loaded) == "服务商地址"
-    (heading,) = shown(loaded, lambda i: kind(i) == "UiText" and i.property("text") == "登录服务商")
-    assert accessible(heading).role == Role.Heading
-
-    loaded.type(qtbot, provider.base)
-    loaded.key(qtbot, Qt.Key.Key_Return)  # 继续
-    qtbot.waitUntil(lambda: vm.property("step") == "sign_in")
-    qtbot.waitUntil(lambda: focused_field(loaded) == "邮箱或用户名")
-    assert box.property("title") == "登录「示例服务商」"
-    assert box.property("width") == 400
+    page(qtbot, loaded)
+    assert heading(loaded) == "登录服务商"
+    # No account: the steps are the page, with nothing to put them away with.
+    assert not shown(loaded, lambda i: i.property("text") == "取消")
+    to_sign_in(qtbot, loaded, provider)
+    qtbot.waitUntil(lambda: focused_field(loaded) == "邮箱或用户名", timeout=WAIT)
+    assert heading(loaded) == "登录「示例服务商」"
     methods = shown(loaded, lambda i: kind(i) == "SegmentedControl")
     assert [accessible(m).name for m in methods] == ["登录方式"]
     back = button(loaded, "上一步")
@@ -147,22 +146,22 @@ def test_signing_in_and_picking_by_keyboard_alone(
     assert focused_field(loaded) == "password"
     loaded.type(qtbot, "wrong password")
     loaded.key(qtbot, Qt.Key.Key_Return)
-    qtbot.waitUntil(lambda: vm.property("passwordError") != "")
+    qtbot.waitUntil(lambda: vm.property("passwordError") != "", timeout=WAIT)
     # The error is under the field and in its description; the field has the focus back,
     # its text selected to be typed over.
-    qtbot.waitUntil(lambda: focused_field(loaded) == "password")
+    qtbot.waitUntil(lambda: focused_field(loaded) == "password", timeout=WAIT)
     error = vm.property("passwordError")
     assert accessible(loaded.focused()).description == error
     assert shown(loaded, lambda i: kind(i) == "AccessibleText" and i.property("text") == error)
     loaded.type(qtbot, PASSWORD)
     loaded.key(qtbot, Qt.Key.Key_Return)
 
-    # Profiles are in use already: the subscriptions to pick from, wide.
-    qtbot.waitUntil(lambda: vm.property("step") == "pick", timeout=10_000)
-    qtbot.waitUntil(lambda: box.property("width") == 640)
-    assert box.property("title") == "选择要使用的订阅"
+    # Profiles are in use already: the subscriptions to pick from.
+    qtbot.waitUntil(lambda: vm.property("step") == "pick", timeout=WAIT)
+    assert heading(loaded) == "选择要使用的订阅"
+    qtbot.waitUntil(lambda: accessible(loaded.focused()).role == Role.List, timeout=WAIT)
     picker = loaded.focused()
-    assert (accessible(picker).role, accessible(picker).name) == (Role.List, "订阅")
+    assert accessible(picker).name == "订阅"
     assert loaded.focus_ring(picker) is not None
     assert vm.property("selected") == 8  # the most left
     rows = {
@@ -195,14 +194,26 @@ def test_signing_in_and_picking_by_keyboard_alone(
     assert loaded.focused().property("text") == "稍后"
     loaded.key(qtbot, Qt.Key.Key_Tab)
     assert loaded.focused().property("text") == "使用"
-    loaded.key(qtbot, Qt.Key.Key_Tab)
-    assert loaded.focused() is picker
 
     loaded.key(qtbot, Qt.Key.Key_Return)  # 使用
-    qtbot.waitUntil(lambda: not box.property("visible"), timeout=10_000)
+    qtbot.waitUntil(lambda: not vm.property("active"), timeout=WAIT)
     twelve = next(p for p in loaded.view_models.library.snapshot().profiles if p.remote_id == 12)
     assert loaded.view_models.library.snapshot().active == twelve.id
-    assert loaded.focused() is start
+
+    # The account's section now, and 添加服务商 under it, which has the focus.
+    qtbot.waitUntil(lambda: loaded.focused_text() == "添加服务商", timeout=WAIT)
+    assert steps(loaded) is None
+    add = loaded.focused()
+
+    # 添加服务商 opens the steps under the section, now with 取消; Esc puts them away and
+    # gives the focus back.
+    loaded.key(qtbot, Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: focused_field(loaded) == "服务商地址", timeout=WAIT)
+    assert not add.isVisible()
+    assert button(loaded, "取消").isVisible()
+    loaded.key(qtbot, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: loaded.focused() is add, timeout=WAIT)
+    assert steps(loaded) is None
     assert loaded.warnings == []
 
 
@@ -212,57 +223,55 @@ def test_esc_cancels_even_while_waiting(
 ) -> None:
     vm = loaded.view_models.provider_sign_in
     accounts = loaded.view_models.library.accounts
-    release, finished = threading.Event(), threading.Event()
-    real = accounts.probe
+    real = accounts.sign_in_password
+    finished = threading.Event()
 
-    async def held(address: str) -> Any:
-        while not release.is_set():
-            await asyncio.sleep(0.01)
+    async def signing_in(*args: Any) -> Any:
         try:
-            return await real(address)
+            return await real(*args)
         finally:
             finished.set()
 
-    accounts.probe = held  # type: ignore[method-assign]
-    start = page_button(qtbot, loaded)
-    vm.open(provider.base)
-    box = opened(qtbot, loaded)
-    loaded.key(qtbot, Qt.Key.Key_Return)  # 继续
-    assert vm.property("busy")
-    assert button(loaded, "正在检查…").isEnabled() is False
-    field = next(i for i in shown(loaded, lambda i: kind(i) == "AppTextField"))
-    assert not field.isEnabled()
+    accounts.sign_in_password = signing_in  # type: ignore[method-assign]
+    to_sign_in(qtbot, loaded, provider)
+    qtbot.waitUntil(lambda: focused_field(loaded) == "邮箱或用户名", timeout=WAIT)
+    loaded.type(qtbot, EMAIL)
+    loaded.key(qtbot, Qt.Key.Key_Tab)
+    loaded.type(qtbot, PASSWORD)
+    gate = provider.hold("sign_in_email")
+    loaded.key(qtbot, Qt.Key.Key_Return)  # 登录
+    qtbot.waitUntil(lambda: vm.property("busy"), timeout=WAIT)
+    assert not button(loaded, "正在登录…").isEnabled()
+    assert not any(f.isEnabled() for f in shown(loaded, lambda i: kind(i) == "AppTextField"))
 
     loaded.key(qtbot, Qt.Key.Key_Escape)
-    assert not box.property("visible")
     assert not vm.property("active")
-    assert loaded.focused() is start
-    release.set()
-    qtbot.waitUntil(finished.is_set, timeout=10_000)
+    # With no account, the steps start again at the address, which has the focus.
+    qtbot.waitUntil(lambda: focused_field(loaded) == "服务商地址", timeout=WAIT)
+    gate.set()
+    qtbot.waitUntil(finished.is_set, timeout=WAIT)
     drain(qtbot, loaded)
-    # The probe's answer was dropped: nothing opened again.
+    # The sign-in's answer was dropped: no account, nothing open again.
     assert not vm.property("active")
     assert vm.property("step") == "address"
-    assert not box.property("visible")
+    assert not loaded.view_models.account.property("hasAccounts")
     assert loaded.warnings == []
 
 
 @pytest.mark.usefixtures("screen_reader")
-def test_a_provider_link_opens_the_dialog_on_continue(
+def test_a_provider_link_opens_the_steps_on_continue(
     qtbot: QtBot, provider: FakeProvider, loaded: Loaded
 ) -> None:
+    loaded.view_models.shell.setPage("home")
     url = quote("https://example.com", safe="")
     loaded.view_models.open_link(f"openweir://provider?url={url}")
-    box = opened(qtbot, loaded)
+    assert loaded.view_models.shell.property("currentPage") == "accounts"
     assert loaded.view_models.provider_sign_in.property("address") == "https://example.com"
-    field = next(i for i in shown(loaded, lambda i: kind(i) == "AppTextField"))
+    qtbot.waitUntil(lambda: loaded.focused_text() == "继续", timeout=WAIT)
+    (field,) = shown(loaded, lambda i: kind(i) == "AppTextField")
     assert field.property("text") == "https://example.com"
-    focused = loaded.focused()
-    assert focused.property("text") == "继续"
-    assert loaded.focus_ring(focused) is None  # focused as the dialog opened
-    assert box.property("width") == 400
+    assert loaded.focus_ring(loaded.focused()) is None  # focused as the steps opened
     assert provider.requests == []  # nothing signs in by itself
-    loaded.key(qtbot, Qt.Key.Key_Escape)
     assert loaded.warnings == []
 
 
@@ -271,26 +280,25 @@ def test_link_import_for_a_provider_that_signs_in_on_the_web(
 ) -> None:
     provider.scenes = ["sign_in", "send_code"]
     vm = loaded.view_models.provider_sign_in
-    loaded.view_models.shell.setPage("overview")
-    vm.open(provider.base)
-    box = opened(qtbot, loaded)
-    loaded.key(qtbot, Qt.Key.Key_Return)  # 继续
-    qtbot.waitUntil(lambda: vm.property("step") == "sign_in")
-    qtbot.waitUntil(lambda: loaded.focused().property("text") == "从链接导入")
+    to_sign_in(qtbot, loaded, provider)
+    qtbot.waitUntil(lambda: loaded.focused_text() == "从链接导入", timeout=WAIT)
     assert shown(loaded, lambda i: i.property("text") == vm.property("unavailable"))
-    assert not shown(loaded, lambda i: kind(i) == "AppTextField")
+    assert not shown(loaded, lambda i: kind(i) == "AppTextField" and i.isVisible())
     assert not shown(loaded, lambda i: kind(i) == "SegmentedControl")
 
     loaded.key(qtbot, Qt.Key.Key_Return)  # 从链接导入
-    qtbot.waitUntil(lambda: not box.property("visible"))
     # The subscriptions page's link form, its link field focused.
-    qtbot.waitUntil(lambda: loaded.view_models.shell.property("currentPage") == "profiles")
-    qtbot.waitUntil(lambda: kind(loaded.focused()) == "AppTextField")
+    qtbot.waitUntil(
+        lambda: loaded.view_models.shell.property("currentPage") == "profiles", timeout=WAIT
+    )
+    assert not vm.property("active")
+    qtbot.waitUntil(lambda: kind(loaded.focused()) == "AppTextField", timeout=WAIT)
     qtbot.wait(250)
     focused = loaded.focused()
     assert kind(focused) == "AppTextField"
     assert focused.property("text") == ""
     assert focused.property("placeholderText")
+    assert loaded.item(lambda i: kind(i) == "ProfilesPage").property("importOpen")
     assert loaded.warnings == []
 
 
@@ -302,17 +310,14 @@ def test_no_subscriptions_offers_the_plans(
         k: v for k, v in provider.subscriptions.items() if v["userId"] != "user-1"
     }
     vm = loaded.view_models.provider_sign_in
-    vm.open(provider.base)
-    box = opened(qtbot, loaded)
-    loaded.key(qtbot, Qt.Key.Key_Return)
-    qtbot.waitUntil(lambda: vm.property("step") == "sign_in")
+    to_sign_in(qtbot, loaded, provider)
     vm.signInPassword(EMAIL, PASSWORD)
-    qtbot.waitUntil(lambda: vm.property("step") == "empty", timeout=10_000)
-    qtbot.waitUntil(lambda: loaded.focused().property("text") == "完成")
-    assert box.property("width") == 400
+    qtbot.waitUntil(lambda: vm.property("step") == "empty", timeout=WAIT)
+    qtbot.waitUntil(lambda: loaded.focused_text() == "完成", timeout=WAIT)
+    assert heading(loaded) == "这个账户还没有订阅"
     plans = button(loaded, "选购套餐")
     assert kind(plans) == "ExternalButton"
-    loaded.key(qtbot, Qt.Key.Key_Tab)  # 完成 is last: 选购套餐 before it
+    loaded.key(qtbot, Qt.Key.Key_Backtab)  # 完成 is last: 选购套餐 before it
     assert loaded.focused() is plans
     assert accessible(plans).name == "选购套餐（在浏览器中打开）"  # noqa: RUF001
     loaded.key(qtbot, Qt.Key.Key_Space)
@@ -320,8 +325,8 @@ def test_no_subscriptions_offers_the_plans(
     loaded.key(qtbot, Qt.Key.Key_Tab)
     assert loaded.focused().property("text") == "完成"
     loaded.key(qtbot, Qt.Key.Key_Return)
-    qtbot.waitUntil(lambda: not box.property("visible"))
-    assert not vm.property("active")
+    qtbot.waitUntil(lambda: not vm.property("active"), timeout=WAIT)
+    qtbot.waitUntil(lambda: loaded.focused_text() == "添加服务商", timeout=WAIT)
 
 
 @pytest.mark.parametrize("loaded", ["zh", "en"], indirect=True)
@@ -333,49 +338,34 @@ def test_every_step_fits_the_smallest_window(
     window.setWidth(window.minimumWidth())
     window.setHeight(window.minimumHeight())
     vm = loaded.view_models.provider_sign_in
-    vm.open(provider.base)
-    box = opened(qtbot, loaded)
+    page(qtbot, loaded)
+
+    # The page scrolls; nothing is cut short, or runs past the page's right edge.
+    accounts = loaded.item(lambda i: kind(i) == "AccountsPage")
+    right = accounts.mapRectToScene(QRectF(0, 0, accounts.width(), accounts.height())).right()
 
     def fits() -> None:
         qtbot.wait(100)
-        content = box.property("contentItem")
-        for item in find_all(content, lambda i: bool(i.property("text"))):
+        for item in shown(loaded, lambda i: bool(i.property("text"))):
             if kind(item) == "AppTextField":
                 continue
-            assert loaded.on_screen(item), item.property("text")
+            edge = item.mapRectToScene(QRectF(0, 0, item.width(), item.height())).right()
+            assert edge <= right, item.property("text")
             assert not item.property("truncated"), item.property("text")
 
     fits()
+    vm.start()
     vm.submitAddress(provider.base)
-    qtbot.waitUntil(lambda: vm.property("step") == "sign_in")
+    qtbot.waitUntil(lambda: vm.property("step") == "sign_in", timeout=WAIT)
     fits()
     vm.setMethod("email_code")
     fits()
     vm.setMethod("password")
     vm.signInPassword(EMAIL, PASSWORD)
-    qtbot.waitUntil(lambda: vm.property("step") == "two_factor", timeout=10_000)
+    qtbot.waitUntil(lambda: vm.property("step") == "two_factor", timeout=WAIT)
     fits()
     vm.verify("246810")
-    qtbot.waitUntil(lambda: vm.property("step") == "pick", timeout=10_000)
-    qtbot.waitUntil(lambda: box.property("width") == 640)
+    qtbot.waitUntil(lambda: vm.property("step") == "pick", timeout=WAIT)
     fits()
-    loaded.key(qtbot, Qt.Key.Key_Escape)
-    assert loaded.warnings == []
-
-
-def test_the_dialog_opens_again_while_it_fades_out(
-    qtbot: QtBot, provider: FakeProvider, loaded: Loaded
-) -> None:
-    vm = loaded.view_models.provider_sign_in
-    vm.open("")
-    box = opened(qtbot, loaded)
-    loaded.key(qtbot, Qt.Key.Key_Escape, wait=0)
-    assert not vm.property("active")
-    vm.open(provider.base)  # before the fade has ended
-    qtbot.waitUntil(lambda: box.property("opened"))
-    qtbot.wait(250)
-    assert box.property("visible")
-    assert vm.property("active")
-    field = next(i for i in shown(loaded, lambda i: kind(i) == "AppTextField"))
-    assert field.property("text") == provider.base
+    vm.later()
     assert loaded.warnings == []

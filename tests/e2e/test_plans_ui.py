@@ -176,11 +176,13 @@ def test_the_preview_is_what_the_proxies_page_shows(app: App) -> None:
         local_tests(app, health)
         app.connect()
 
-        # The proxies page lists the same members.
-        vm.shell.setPage("proxies")
-        app.until(lambda: "常规倍率" in [g.name for g in app.rows_of(vm.proxies, "groups")])
-        vm.proxies.selectGroup("常规倍率")
-        app.until(lambda: [n.name for n in app.rows_of(vm.proxies, "nodes")] == previewed)
+        # The server panel lists the same members.
+        vm.shell.setPage("home")
+        app.until(lambda: "常规倍率" in app.panel_groups())
+        vm.proxies.toggleGroup("常规倍率")
+        for region in ("JP", "US"):
+            vm.proxies.toggleRegion("常规倍率", region)
+        app.until(lambda: sorted(n.label for n in app.panel("常规倍率")) == sorted(previewed))
         app.screenshot("proxies-custom-group")
     assert app.warnings == []
 

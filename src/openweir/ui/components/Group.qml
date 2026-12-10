@@ -1,14 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 
-// A white settings-style group; its children are GroupRows stacked with hairline dividers.
+// A settings-style group (DESIGN.md "分组与行"): a surface block with a 1px inner outline; its
+// children are GroupRows stacked with hairline dividers.
 Rectangle {
     default property alias content: column.data
 
     implicitHeight: column.implicitHeight + 2
     implicitWidth: column.implicitWidth + 2
     color: Theme.surface
-    radius: Theme.radiusMd
+    radius: Theme.radiusLg
     border.width: 1
     border.color: Theme.border
 
