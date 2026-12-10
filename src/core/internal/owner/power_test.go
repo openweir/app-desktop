@@ -263,7 +263,7 @@ func TestOwnerChangeCancelsTheFormerOwnersRecovery(t *testing.T) {
 	s.powerDelays = []time.Duration{0, time.Hour}
 	s.PowerChanged(power.Event{Cycle: 1})
 	eventually(t, func() bool { return machine.checks.Load() == 1 })
-	if err := s.Claim(as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
+	if err := s.Claim(context.Background(), as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
 		t.Fatal(err)
 	}
 	machine.ready.Store(true)

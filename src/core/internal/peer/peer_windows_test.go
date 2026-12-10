@@ -4,6 +4,7 @@ package peer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -295,6 +296,17 @@ func TestChildDialsThePipe(t *testing.T) {
 // it.
 func verifyChild(t *testing.T, verify Verifier, token windows.Token) (Identity, error) {
 	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return verifyChildAt(t, verify, token, executable)
+}
+
+// verifyChildAt is verifyChild with the test binary run from executable; a zero token runs it
+// as this process runs.
+func verifyChildAt(t *testing.T, verify Verifier, token windows.Token, executable string) (Identity, error) {
+	t.Helper()
 	name := fmt.Sprintf(`\\.\pipe\openweir-peer-test-%d-%d`, os.Getpid(), time.Now().UnixNano())
 	// Everyone may connect: the filtered token gets nothing from Administrators.
 	listener, err := winio.ListenPipe(name, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;WD)"})
@@ -302,10 +314,6 @@ func verifyChild(t *testing.T, verify Verifier, token windows.Token) (Identity, 
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	child := exec.Command(executable, "-test.run=^TestChildDialsThePipe$")
 	child.Env = append(os.Environ(), childPipeEnv+"="+name)
 	child.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(token)}
@@ -349,3 +357,82 @@ type nopConn struct{ net.Conn }
 func (nopConn) Close() error { return nil }
 
 var _ io.Closer = (*verifiedConn)(nil)
+
+// The verifier opens the client's executable as SYSTEM before it knows what it is: never one
+// on a share, which would sign in to the share's server with the computer's account.
+func TestOpenLockedOpensNothingOnAShare(t *testing.T) {
+	for _, path := range []string{`\\server\share\OpenWeir.exe`, `\\?\UNC\server\share\OpenWeir.exe`, `\\.\pipe\openweir`} {
+		if _, err := openLocked(path); err == nil || !strings.Contains(err.Error(), "not on a drive of this computer") {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := openLocked(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows.CloseHandle(image)
+}
+
+// linked makes dir/real and a link dir/link to it, or skips the test where links cannot be
+// made.
+func linked(t *testing.T) (real, link string) {
+	t.Helper()
+	dir := t.TempDir()
+	real, link = filepath.Join(dir, "real"), filepath.Join(dir, "link")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("cannot make a link: %v", err)
+	}
+	return real, link
+}
+
+// A link in the client's path now leads the verifier nowhere; the installed UI's path, which
+// only an administrator lays out, may have one.
+func TestOpenUnredirectedFollowsNoLink(t *testing.T) {
+	real, link := linked(t)
+	if err := os.WriteFile(filepath.Join(real, "OpenWeir.exe"), []byte("MZ"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	image, err := openUnredirected(filepath.Join(real, "OpenWeir.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows.CloseHandle(image)
+	if _, err := openUnredirected(filepath.Join(link, "OpenWeir.exe")); !errors.Is(err, windows.STATUS_REPARSE_POINT_ENCOUNTERED) {
+		t.Fatalf("followed a link: %v", err)
+	}
+	installed, err := openLocked(filepath.Join(link, "OpenWeir.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows.CloseHandle(installed)
+}
+
+// Windows names the executable of a client started through a link by where the link led, so
+// the verifier, which follows none, still opens it.
+func TestAClientStartedThroughALinkIsVerified(t *testing.T) {
+	real, link := linked(t)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Base(executable)
+	if err := os.WriteFile(filepath.Join(real, name), raw, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	verify := PipeClientVerifier(filepath.Join(real, name), "", Signer{})
+	_, err = verifyChildAt(t, verify, 0, filepath.Join(link, name))
+	if err != nil && !strings.Contains(err.Error(), "session") {
+		t.Fatal(err)
+	}
+}

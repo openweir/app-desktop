@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
 	"slices"
 	"sync"
 	"unsafe"
@@ -53,7 +54,7 @@ func verify(processID uint32, installedUI, helper string, signer Signer, held *h
 	if err != nil {
 		return Identity{}, err
 	}
-	image, err := openLocked(imagePath)
+	image, err := openUnredirected(imagePath)
 	if err != nil {
 		return Identity{}, fmt.Errorf("open pipe client executable: %w", err)
 	}
@@ -138,14 +139,81 @@ func processImage(process windows.Handle) (string, error) {
 	return windows.UTF16ToString(buffer[:size]), nil
 }
 
-// openLocked opens path for reading and lets no one write, rename or delete it while open.
+// openLocked opens the file at path for reading and keeps it from being written, renamed or
+// deleted while the handle is open. Only files on this computer's drives: one on a share
+// would sign in to whoever serves it with the machine's account and wait for them. The open
+// does not wait for a program holding an oplock on the file to let go of it; reading the
+// file does.
 func openLocked(path string) (windows.Handle, error) {
-	name, err := windows.UTF16PtrFromString(path)
+	return open(path, false)
+}
+
+// openUnredirected is openLocked for the executable a client runs, which the verifier opens
+// as SYSTEM before it knows what it is: it follows no link on the way, so that no one can
+// send it from a folder of theirs to a share. Windows names a process's executable by where
+// the links led when it started, so a link on the way now was put in since.
+func openUnredirected(path string) (windows.Handle, error) {
+	return open(path, true)
+}
+
+func open(path string, direct bool) (windows.Handle, error) {
+	if !onLocalDrive(path) {
+		return 0, fmt.Errorf("%s is not on a drive of this computer", path)
+	}
+	full, flags := `\??\`+path, uint32(windows.OBJ_CASE_INSENSITIVE)
+	if direct {
+		device, err := deviceOf(filepath.VolumeName(path))
+		if err != nil {
+			return 0, err
+		}
+		full, flags = device+path[2:], flags|windows.OBJ_DONT_REPARSE
+	}
+	name, err := windows.NewNTUnicodeString(full)
 	if err != nil {
 		return 0, err
 	}
-	return windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil,
-		windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	attributes := windows.OBJECT_ATTRIBUTES{ObjectName: name, Attributes: flags}
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+	var handle windows.Handle
+	var status windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&handle, windows.FILE_GENERIC_READ, &attributes, &status, nil,
+		windows.FILE_ATTRIBUTE_NORMAL, windows.FILE_SHARE_READ, windows.FILE_OPEN,
+		windows.FILE_NON_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_COMPLETE_IF_OPLOCKED, 0, 0)
+	if err != nil && !errors.Is(err, windows.STATUS_OPLOCK_BREAK_IN_PROGRESS) {
+		return 0, err
+	}
+	return handle, nil
+}
+
+// deviceOf is the device a drive letter such as "C:" names for this process.
+func deviceOf(volume string) (string, error) {
+	name, err := windows.UTF16PtrFromString(volume)
+	if err != nil {
+		return "", err
+	}
+	buffer := make([]uint16, windows.MAX_PATH)
+	n, err := windows.QueryDosDevice(name, &buffer[0], uint32(len(buffer)))
+	if err != nil {
+		return "", fmt.Errorf("find the device of %s: %w", volume, err)
+	}
+	return windows.UTF16ToString(buffer[:n]), nil
+}
+
+// onLocalDrive says path is on a fixed or removable drive of this computer, by its letter.
+func onLocalDrive(path string) bool {
+	volume := filepath.VolumeName(path)
+	if len(volume) != 2 || volume[1] != ':' {
+		return false // a share, or a device path
+	}
+	root, err := windows.UTF16PtrFromString(volume + `\`)
+	if err != nil {
+		return false
+	}
+	switch windows.GetDriveType(root) {
+	case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_RAMDISK:
+		return true
+	}
+	return false
 }
 
 // isImage says the executable open as image is the file at path.

@@ -86,6 +86,56 @@ def test_a_reply_that_is_not_a_plain_flag_is_refused(body: bytes) -> None:
     assert not acceptable(body)
 
 
+def bomb(levels: int, fan: int) -> bytes:
+    """Each part drawn ``fan`` times by the next: small to send, ``fan ** levels`` to draw."""
+    parts = [b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>']
+    parts.append(b'<g id="a0"><circle cx="256" cy="256" r="200" fill="#f00"/></g>')
+    for level in range(1, levels + 1):
+        uses = b"".join(b'<use href="#a%d"/>' % (level - 1) for _ in range(fan))
+        parts.append(b'<g id="a%d">%s</g>' % (level, uses))
+    parts.append(b'</defs><use href="#a%d"/></svg>' % levels)
+    return b"".join(parts)
+
+
+def mask_bomb(levels: int, fan: int, attribute: bytes = b'mask="url(#m%d)"') -> bytes:
+    """Each mask applied ``fan`` times by the next: QtSvg draws a mask again for every shape
+    it masks."""
+    parts = [b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>']
+    parts.append(b'<mask id="m0"><circle cx="256" cy="256" r="200" fill="#fff"/></mask>')
+    for level in range(1, levels + 1):
+        masked = b'<rect width="512" height="512" fill="#fff" %s/>' % (attribute % (level - 1))
+        parts.append(b'<mask id="m%d">%s</mask>' % (level, masked * fan))
+    parts.append(
+        b'</defs><rect width="512" height="512" fill="#f00" %s/></svg>' % (attribute % levels)
+    )
+    return b"".join(parts)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        bomb(6, 10),
+        mask_bomb(8, 4),
+        mask_bomb(8, 4, b'style="mask: url(#m%d)"'),
+        FLAG.replace(b"</svg>", b'<g id="b"><use href="#b"/></g></svg>'),
+        FLAG.replace(b"</svg>", b'<mask id="b"><rect mask="url(#b)"/></mask></svg>'),
+        FLAG.replace(b"</svg>", b"<g>" * 2000 + b"</g>" * 2000 + b"</svg>"),
+    ],
+    ids=[
+        "parts drawn a million times",
+        "masks drawn 65,536 times",
+        "masks drawn 65,536 times by style",
+        "a part that draws itself",
+        "a mask that masks itself",
+        "nested too deep",
+    ],
+)
+def test_a_flag_that_takes_long_to_draw_is_refused(body: bytes) -> None:
+    """Drawn on the GUI thread, it would hold up the window each time the flag shows."""
+    assert len(body) <= MAX_BYTES
+    assert not acceptable(body)
+
+
 def test_a_flag_is_accepted() -> None:
     assert acceptable(FLAG)
     # Its own parts, however quoted.

@@ -3,6 +3,7 @@
 package owner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,7 +35,7 @@ func (p windowsPlatform) Restart() { p.restart() }
 func (windowsPlatform) NetworkReady() bool { return power.NetworkAvailable() }
 
 // MayClaim lets every caller that the pipe admitted claim (§5.3).
-func (windowsPlatform) MayClaim(peer.Identity) error { return nil }
+func (windowsPlatform) MayClaim(context.Context, peer.Identity) error { return nil }
 
 func (windowsPlatform) ReadProxy(session uint32) (sysproxy.Settings, error) {
 	return sysproxy.Read(session)

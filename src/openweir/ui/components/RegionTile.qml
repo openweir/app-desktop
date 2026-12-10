@@ -29,6 +29,8 @@ Item {
         sourceSize: Qt.size(Theme.flagSize, Theme.flagSize)
         fillMode: Image.PreserveAspectFit
         smooth: true
+        // Drawn off the GUI thread: the code shows until the flag is ready.
+        asynchronous: true
     }
 
     // Keeps a white flag such as Japan's from melting into a light row.

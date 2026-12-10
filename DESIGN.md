@@ -1032,7 +1032,7 @@ OpenWeir 是 macOS、Windows 与 Linux 上的 mihomo 图形客户端，界面用
   - 信息：`info-tint` 底、`info-text` 字，没有圆点和描边，如「全局」「使用中」。
   - 次要：`control-track` 底、`text` 字，没有圆点，如「此平台不支持」「文件」。
   - 一行最多一个徽章，跟在名称后面 8px。
-- **地区旗帜**（`region-flag`）：地区用 `flag-size` 18px 的圆形旗帜，图片来自 circle-flags 2.9.0（MIT），按显示尺寸渲染，保持清晰；外圈一条 1px `overlay-line`，日本这样白底的旗帜在浅色行里也有边。旗帜不随应用分发：某个地区第一次显示时由界面进程联网取（jsDelivr 与它的镜像 `cdn.jsdmirror.com`、`fastly.jsdelivr.net`、`testingcf.jsdelivr.net`、`gcore.jsdelivr.net`、`cdn.jsdelivr.net`，最后是 GitHub，从上次成功的主机开始），一次最多取三个，存进用户数据目录的 `flags/circle-flags-2.9.0/`，每台机器只取一次；窗口隐藏、页面卸下时不取。只接受 16 KB 以内、以 `<svg` 开头、没有脚本、嵌入文档、图片、事件属性和外部链接的回复，否则换下一个主机；所有主机都失败（离线、被拦）时过一阵再试。
+- **地区旗帜**（`region-flag`）：地区用 `flag-size` 18px 的圆形旗帜，图片来自 circle-flags 2.9.0（MIT），按显示尺寸渲染，保持清晰；外圈一条 1px `overlay-line`，日本这样白底的旗帜在浅色行里也有边。旗帜不随应用分发：某个地区第一次显示时由界面进程联网取（jsDelivr 与它的镜像 `cdn.jsdmirror.com`、`fastly.jsdelivr.net`、`testingcf.jsdelivr.net`、`gcore.jsdelivr.net`、`cdn.jsdelivr.net`，最后是 GitHub，从上次成功的主机开始），一次最多取三个，存进用户数据目录的 `flags/circle-flags-2.9.0/`，每台机器只取一次；窗口隐藏、页面卸下时不取。只接受 16 KB 以内、以 `<svg` 开头、没有脚本、嵌入文档、图片、事件属性和外部链接，并且画出来不超过 2000 个元素（`<use>`、链接和 `url(#…)`（如蒙版）引用的部分每用一次算一次，不能引用自己）的回复，否则换下一个主机；旗帜在 GUI 线程之外解码，解好之前显示地区代码；所有主机都失败（离线、被拦）时过一阵再试。
   - 旗帜还没有或取不到时显示 **地区代码块**：两个字母的代码（JP、HK、SG），28 × 20 的 `tile` 底块，4px 圆角，`label-sm-strong`、`text`，代码居中，面板里不会出现空白。
   - 认不出地区的节点（「其他地区」）既没有旗帜，也没有代码块。地图上的悬停标签和出口标记仍是文字和圆点，不用旗帜。
 - **流量**：

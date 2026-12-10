@@ -20,7 +20,7 @@ import urllib.request
 from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from openweir import __version__
@@ -69,6 +69,24 @@ class _ConditionalRequest(urllib.request.BaseHandler):
         return request
 
     https_request = http_request
+
+
+class _HttpRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect to http or https only: urllib would follow one to FTP as well, which
+    sends the link, and the token it often carries, in the clear."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if urlsplit(newurl).scheme.lower() not in ("http", "https"):
+            raise urllib.error.HTTPError(req.full_url, code, "redirect out of HTTP", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 @dataclass(frozen=True)
@@ -261,11 +279,8 @@ class UrlFetcher:
 
     def _fetch(self, url: str, etag: EntityTag | None) -> Download | NotModified:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        opener = (
-            urllib.request.build_opener(_ConditionalRequest(etag))
-            if etag
-            else urllib.request.build_opener()
-        )
+        handlers = [_HttpRedirects(), *([_ConditionalRequest(etag)] if etag else [])]
+        opener = urllib.request.build_opener(*handlers)
         try:
             with opener.open(request, timeout=self._timeout_s) as response:
                 if response.status == 206:

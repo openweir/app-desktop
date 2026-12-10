@@ -114,10 +114,10 @@ type Host interface {
 	Admit(caller peer.Identity) error
 	// Claim makes caller the owner when the service has none, is theirs already, or its
 	// owner's tunnel is down. ErrRestarting means a new process will serve them.
-	Claim(caller peer.Identity) error
+	Claim(ctx context.Context, caller peer.Identity) error
 	// TakeOver is Claim that lets an administrator take over another user's running tunnel
 	// too (decision D5b): stop brings it down first. Anyone else gets what Claim gives them.
-	TakeOver(caller peer.Identity, stop func() error) error
+	TakeOver(ctx context.Context, caller peer.Identity, stop func() error) error
 	// Applied follows Start, Reload and ResumeContext once the core took start: the service
 	// keeps it for the next sign-in and sets the owner's system proxy as its options say.
 	// It keeps nothing, and returns context.Canceled, unless current still holds under the
@@ -379,14 +379,14 @@ func (d *Dispatcher) claim(ctx context.Context, caller peer.Identity, takeOver b
 	}
 	var err error
 	if takeOver {
-		err = coded(CodeTakeOverFailed, d.host.TakeOver(caller, func() error {
+		err = coded(CodeTakeOverFailed, d.host.TakeOver(ctx, caller, func() error {
 			if err := d.engine.Stop(); err != nil {
 				return err
 			}
 			return d.operationActive(ctx)
 		}))
 	} else {
-		err = coded(CodeClaimFailed, d.host.Claim(caller))
+		err = coded(CodeClaimFailed, d.host.Claim(ctx, caller))
 	}
 	if err != nil {
 		return hostFailure(err)

@@ -89,9 +89,9 @@ type Queries interface {
 	// Users lists the uids logind tracks.
 	Users() ([]uint32, error)
 	// User is uid as logind tracks it, with their sessions; ErrNoUser when it does not.
-	User(uid uint32) (User, error)
+	User(ctx context.Context, uid uint32) (User, error)
 	// SessionOf is the session process pid belongs to; ErrNoSession when it belongs to none.
-	SessionOf(pid uint32) (Session, error)
+	SessionOf(ctx context.Context, pid uint32) (Session, error)
 }
 
 // How Watch follows logind. Signals for one change come in bursts, so the users are looked at
@@ -144,7 +144,7 @@ func (w *watcher) refresh(report bool) {
 	}
 	slices.Sort(uids)
 	for _, uid := range slices.Compact(uids) {
-		user, err := w.queries.User(uid)
+		user, err := w.queries.User(context.Background(), uid)
 		if err != nil && !errors.Is(err, ErrNoUser) {
 			w.log.Warn("read a logind user", "uid", uid, "error", err)
 			continue

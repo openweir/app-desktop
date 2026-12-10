@@ -314,12 +314,14 @@ UI 的预算包含建立连接、认领与重试、等待发送锁、发送和�
 Windows 和开发服务上，一个 UI 进程的请求和订阅共用一条连接。已发出的请求超时或被取消时连接保持打开，迟到的响应
 丢弃；还没写出的请求说明发送卡住，这时关闭连接，下一个请求重新连接。
 
-调用者断开时取消还在排队的操作；已进入内核的事务保留自身期限，在结束前始终占用执行槽。普通查询在期限后最多用
-宿主余量退出。串行队列里不改变状态的请求（`Validate`、`InspectSource`、`PreviewGroup`、`MatchRule`、
-`ConvertToPlan`、`ExportPlan`、`ListGeoCategories`、`GetGeoUpdate`）和过了期限就不再写入的 `UploadGeo` 迟到时，
-调用者照样在期限时得到 `timeout`，请求继续占着执行槽直到返回，结果丢弃；超出这个方法自己的宿主预算仍未返回才算
-卡死，不论调用者给的期限多短：解析不会因为调用者着急而变快，为一次读取回收宿主会连隧道一起断掉。不可安全中断的
-内核写操作超时立即把分发器标记为不可用，返回 `timeout`，后续请求得到 `core_unresponsive`。生产宿主在短暂发送
+调用者断开时取消还在排队的操作；已进入内核的事务保留自身期限，在结束前始终占用执行槽。普通查询、串行队列里不改变
+状态的请求（`Validate`、`InspectSource`、`PreviewGroup`、`MatchRule`、`ConvertToPlan`、`ExportPlan`、
+`ListGeoCategories`、`GetGeoUpdate`）、过了期限就不再写入的 `UploadGeo`，以及过了期限就不再改属主的认领（Linux 上
+它向 logind 查询调用者的会话，次数随调用者的会话数增长，查询带着请求的期限）迟到时，调用者照样在期限时得到
+`timeout`，请求继续占着执行槽直到返回，结果丢弃；超出这个方法自己的宿主预算仍未返回才算卡死，不论调用者给的期限
+多短：解析和 logind 不会因为调用者着急而变快，任何通过校验的调用者都能给出只剩 1 毫秒的期限，为此回收宿主会连
+别人的隧道一起断掉。不可安全中断的
+内核写操作超时立即把分发器标记为不可用（接管也是：迟到时它可能已停掉另一个用户的隧道，却没改属主），返回 `timeout`，后续请求得到 `core_unresponsive`。生产宿主在短暂发送
 余量后以带诊断原因的致命错误退出：Windows 由 SCM 恢复服务，macOS 由系统回收扩展进程与隧道。不会释放执行槽后再并行启动另一个内核，也不会接受迟到的成功结果或把它写回持久化配置。
 
 串行请求留给内核的时间不足 1 秒时直接返回 `timeout`，排队后剩余不足 1 秒的也不开始：UI 可能只剩几毫秒，
@@ -608,7 +610,11 @@ PID 来防止管道名被抢注。
 
 1. 用 `GetNamedPipeClientProcessId` 取得客户端进程，并在整个连接期间持有其进程句柄，这期间进程 ID 不会给别的
    进程用；
-2. 以只允许共享读的方式打开客户端的映像文件，比较它与服务旁边的 `OpenWeir.exe` 的卷序列号和文件 ID；映像的句柄
+2. 以只允许共享读的方式打开客户端的映像文件，比较它与服务旁边的 `OpenWeir.exe` 的卷序列号和文件 ID。只打开本机固定或可移动
+   磁盘上的映像：服务以 SYSTEM 运行，打开共享上的文件会以计算机账户向共享的服务器认证。客户端的映像按卷设备路径
+   打开，途中不跟随任何链接（`OBJ_DONT_REPARSE`）：Windows 记下的是进程启动时链接指向的路径，途中再有链接就是
+   之后才放进去的，可能把这次打开引到共享上。打开时也不等待别的程序在这个文件上持有的 oplock 让出（读取签名时
+   仍会等）。映像的句柄
    同样持有到连接结束，这期间文件不能被改写、改名或删除。服务自己的 `openweir-service.exe` 也按文件 ID 接受，它是
    管理员接管用的辅助进程（5.4 节），要求第 3 项读到管理员权限；
 3. 客户端必须在用户会话里（会话 ID 不为 0）；读取它 token 的用户 SID、会话 ID，以及 Administrators 组是否启用
@@ -951,7 +957,7 @@ Linux 版（决策 D60–D67）是一个以 root 运行的 systemd 系统服务�
 | --- | --- |
 | 其他本地进程冒充 UI | Windows：连接建立时比较映像与安装的 `OpenWeir.exe` 的文件 ID 并锁住映像，要求用户会话，读取 SID 与会话，签名的发布构建再校验签名者（5.3 节）；Linux：从内核取对端进程的 pidfd 并握住，`/proc/<pid>/exe` 必须是 `/opt/openweir/openweir-ui` 本身，它和上面每一级目录都归 root、他人不可写（"Linux"一节"对端校验"）；macOS：只有本应用能取得 NE session |
 | 抢注服务管道名 | 使用 `ProtectedPrefix\Administrators` 前缀；Linux 的套接字由 systemd 建在 root 的 `/run/openweir/` 里 |
-| 其他用户抢注界面的单实例管道名或 socket，截取后来的界面转交的一键导入链接（其中常有订阅的 token） | 名字含数据目录里只有本用户能读的随机 `ui.key`；后来的界面和 `--quit` 写之前核对对端以本用户身份运行：Windows 比较管道服务端进程的令牌用户 SID，macOS、Linux 比较 socket 对端的 uid（[ui.md](ui.md) 第 8 节"单实例"） |
+| 其他用户抢注界面的单实例管道名或 socket，截取后来的界面转交的一键导入链接（其中常有订阅的 token） | 名字含数据目录里只有本用户能读的随机 `ui.key`；后来的界面和 `--quit` 写之前核对对端以本用户身份运行：Windows 比较管道服务端进程的令牌用户 SID，macOS、Linux 比较 socket 对端的 uid；第一个界面也只读本用户进程的连接，名字被占时换一个新 key（[ui.md](ui.md) 第 8 节"单实例"） |
 | 配置让 SYSTEM 读写任意文件 | 每个 SID（Linux 上每个 uid）独立的 mihomo home 目录 + `IsSafePath`（不带 `cmfa`，不设 `SKIP_SAFE_PATH_CHECK` / `SAFE_PATHS`），并修正 `ResolveAsRoot` |
 | 用户借链接让 SYSTEM 写到别处 | home 只有 SYSTEM 能写，属主不能在里面放链接；服务不用链接或别人建的目录（5.1 节） |
 | 属主的配置与凭据落在磁盘上 | `profile.json` 和 mihomo 的缓存只有 SYSTEM 和属主能读 |

@@ -3,7 +3,9 @@ first time a region shows and kept on disk, so each is fetched once per machine.
 none (DESIGN.md "地区旗帜", PRIVACY.md).
 
 A flag comes from jsDelivr and its mirrors, then GitHub, starting with the host that answered
-last. A reply is kept only if it is a small SVG that draws shapes and nothing else.
+last. A reply is kept only if it is a small SVG that draws shapes and nothing else, and not
+many of them: a part a flag refers to is drawn again each time, and parts that refer to parts
+make a few hundred bytes take minutes to draw.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from xml.etree import ElementTree
 
 from openweir.models.regions import CODES, OTHER
 from openweir.models.subscription import UrlFetcher
@@ -28,6 +31,12 @@ HOSTS = (
 )
 GITHUB = f"https://raw.githubusercontent.com/HatScripts/circle-flags/v{VERSION}/flags/{{code}}.svg"
 MAX_BYTES = 16 * 1024
+# The most shapes and groups a flag may draw, counting a part each time something draws it
+# again: a <use>, another link or a url(#…) such as a mask; the most detailed flags draw a few
+# hundred.
+MAX_DRAWN = 2000
+_XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+_PART = re.compile(r"url\(\s*[\"']?\s*#([^\"')\s]+)")
 TIMEOUT_S = 10.0
 FLAG_CODES = frozenset(code for code in CODES if code != OTHER)  # the regions with a flag
 
@@ -60,7 +69,43 @@ def acceptable(body: bytes) -> bool:
         text = body.decode("utf-8")
     except UnicodeDecodeError:
         return False
-    return text.lstrip().startswith("<svg") and _REFUSED.search(text) is None
+    if not text.lstrip().startswith("<svg") or _REFUSED.search(text) is not None:
+        return False
+    try:
+        return _drawn(ElementTree.fromstring(text)) <= MAX_DRAWN
+    except ElementTree.ParseError, RecursionError, ValueError:
+        return False
+
+
+def _drawn(root: ElementTree.Element) -> int:
+    """How many elements drawing ``root`` takes, each part counted each time an element refers
+    to it; ValueError for a part that refers to itself, however indirectly."""
+    parts = {element.get("id"): element for element in root.iter() if element.get("id")}
+    drawn: dict[int, int] = {}
+    open_: set[int] = set()
+
+    def count(element: ElementTree.Element) -> int:
+        key = id(element)
+        if key in drawn:
+            return drawn[key]
+        if key in open_:
+            raise ValueError("a part draws itself")
+        open_.add(key)
+        total = 1 + sum(count(child) for child in element)
+        href = element.get("href") or element.get(_XLINK_HREF) or ""
+        referred = [href.removeprefix("#")] if href.startswith("#") else []
+        for value in element.attrib.values():
+            referred += _PART.findall(value)
+        for name in referred:
+            if (part := parts.get(name)) is not None:
+                total += count(part)
+        open_.discard(key)
+        drawn[key] = total
+        if total > MAX_DRAWN:
+            raise ValueError("too much to draw")
+        return total
+
+    return count(root)
 
 
 def network_fetch() -> Fetch:

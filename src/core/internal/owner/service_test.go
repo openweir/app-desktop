@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -31,6 +32,7 @@ type machine struct {
 	restarts int
 	logons   map[uint32]int64
 	refused  map[string]error
+	asked    func() // called as MayClaim answers
 }
 
 func newMachine() *machine {
@@ -87,7 +89,12 @@ func (m *machine) Restart() { m.restarts++ }
 
 func (m *machine) NetworkReady() bool { return true }
 
-func (m *machine) MayClaim(caller peer.Identity) error { return m.refused[caller.UserID] }
+func (m *machine) MayClaim(_ context.Context, caller peer.Identity) error {
+	if m.asked != nil {
+		m.asked()
+	}
+	return m.refused[caller.UserID]
+}
 
 // fakeCore is the dispatcher's side: Resume and Suspend report back as the dispatcher does.
 type fakeCore struct {
@@ -263,23 +270,65 @@ func TestClaimNeedsThePlatformsLeave(t *testing.T) {
 	notHere := errors.New("not at this machine")
 	m.refused = map[string]error{bob: notHere}
 	service, _, _ := start(t, root, m)
-	if err := service.Claim(as(bob, 2)); !errors.Is(err, notHere) || m.restarts != 0 {
+	if err := service.Claim(context.Background(), as(bob, 2)); !errors.Is(err, notHere) || m.restarts != 0 {
 		t.Fatalf("a refused claim = %v after %d restarts", err, m.restarts)
 	}
-	if err := service.TakeOver(elevated(bob, 2), func() error { t.Fatal("stopped"); return nil }); !errors.Is(err, notHere) {
+	if err := service.TakeOver(context.Background(), elevated(bob, 2), func() error { t.Fatal("stopped"); return nil }); !errors.Is(err, notHere) {
 		t.Fatalf("a refused take-over = %v", err)
 	}
 	if _, ok, _ := LoadRecord(root); ok {
 		t.Fatal("recorded a refused owner")
 	}
-	if err := service.Claim(as(alice, 1)); !errors.Is(err, control.ErrRestarting) {
+	if err := service.Claim(context.Background(), as(alice, 1)); !errors.Is(err, control.ErrRestarting) {
 		t.Fatalf("claim = %v", err)
 	}
 
 	service, _, _ = start(t, root, m)
 	m.refused[alice] = notHere
-	if err := service.Claim(as(alice, 3)); err != nil {
+	if err := service.Claim(context.Background(), as(alice, 3)); err != nil {
 		t.Fatalf("the owner's claim = %v", err)
+	}
+}
+
+// A claim whose caller gave up while the platform was asked makes no one the owner: the
+// dispatcher drops its late answer, so it must have changed nothing.
+func TestAClaimPastItsDeadlineMakesNoOwner(t *testing.T) {
+	root, m := t.TempDir(), newMachine()
+	service, _, _ := start(t, root, m)
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := service.Claim(ended, as(alice, 1)); !errors.Is(err, context.Canceled) || m.restarts != 0 {
+		t.Fatalf("a claim past its deadline = %v after %d restarts", err, m.restarts)
+	}
+	if err := service.TakeOver(ended, elevated(bob, 2), func() error { t.Fatal("stopped"); return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a take-over past its deadline = %v", err)
+	}
+	if _, ok, _ := LoadRecord(root); ok {
+		t.Fatal("recorded an owner past the claim's deadline")
+	}
+}
+
+// Nor one whose deadline passes while it waits its turn to record the owner.
+func TestAClaimThatWaitedPastItsDeadlineMakesNoOwner(t *testing.T) {
+	root, m := t.TempDir(), newMachine()
+	service, _, _ := start(t, root, m)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	// Someone else holds the service from the platform's answer until past the deadline.
+	m.asked = func() {
+		service.mu.Lock()
+		go func() {
+			<-ctx.Done()
+			service.mu.Unlock()
+		}()
+	}
+	claimed := make(chan error, 1)
+	go func() { claimed <- service.Claim(ctx, as(alice, 1)) }()
+	if err := <-claimed; !errors.Is(err, context.DeadlineExceeded) || m.restarts != 0 {
+		t.Fatalf("a claim that waited past its deadline = %v after %d restarts", err, m.restarts)
+	}
+	if _, ok, _ := LoadRecord(root); ok {
+		t.Fatal("recorded an owner past the claim's deadline")
 	}
 }
 
@@ -300,13 +349,13 @@ func TestClaimRestartsForANewOwner(t *testing.T) {
 	if err := service.Admit(as(alice, 1)); !errors.Is(err, control.ErrNotClaimed) {
 		t.Fatalf("admit before a claim: %v", err)
 	}
-	if err := service.Claim(as(alice, 1)); !errors.Is(err, control.ErrRestarting) || m.restarts != 1 {
+	if err := service.Claim(context.Background(), as(alice, 1)); !errors.Is(err, control.ErrRestarting) || m.restarts != 1 {
 		t.Fatalf("claim = %v after %d restarts", err, m.restarts)
 	}
 	if err := service.Admit(as(alice, 1)); !errors.Is(err, control.ErrRestarting) {
 		t.Fatalf("admit while restarting: %v", err)
 	}
-	if err := service.Claim(as(alice, 1)); !errors.Is(err, control.ErrRestarting) || m.restarts != 1 {
+	if err := service.Claim(context.Background(), as(alice, 1)); !errors.Is(err, control.ErrRestarting) || m.restarts != 1 {
 		t.Fatalf("second claim = %v after %d restarts", err, m.restarts)
 	}
 
@@ -330,13 +379,13 @@ func TestClaimRestartsForANewOwner(t *testing.T) {
 		t.Fatalf("admit another user: %v", err)
 	}
 	// The owner claiming from another session moves the session the service uses.
-	if err := service.Claim(as(alice, 3)); err != nil || m.restarts != 1 {
+	if err := service.Claim(context.Background(), as(alice, 3)); err != nil || m.restarts != 1 {
 		t.Fatalf("owner's claim = %v after %d restarts", err, m.restarts)
 	}
 	if record, _, _ := LoadRecord(root); record != (Record{SID: alice, Session: 3}) {
 		t.Fatalf("record = %+v", record)
 	}
-	if err := service.Claim(as("not a user", 2)); err == nil {
+	if err := service.Claim(context.Background(), as("not a user", 2)); err == nil {
 		t.Fatal("claimed without a user ID")
 	}
 }
@@ -392,11 +441,11 @@ func TestOtherUserWaitsForTheTunnel(t *testing.T) {
 	if err := service.Admit(as(bob, 2)); !errors.Is(err, control.ErrOwnedByOtherUser) {
 		t.Fatalf("admit = %v", err)
 	}
-	if err := service.Claim(as(bob, 2)); !errors.Is(err, control.ErrOwnedByOtherUser) || m.restarts != 0 {
+	if err := service.Claim(context.Background(), as(bob, 2)); !errors.Is(err, control.ErrOwnedByOtherUser) || m.restarts != 0 {
 		t.Fatalf("claim = %v after %d restarts", err, m.restarts)
 	}
 	core.running = false
-	if err := service.Claim(as(bob, 2)); !errors.Is(err, control.ErrRestarting) || m.restarts != 1 {
+	if err := service.Claim(context.Background(), as(bob, 2)); !errors.Is(err, control.ErrRestarting) || m.restarts != 1 {
 		t.Fatalf("claim of a stopped tunnel = %v after %d restarts", err, m.restarts)
 	}
 	if _, _, home := start(t, root, m); home != Home(root, bob) {
@@ -692,7 +741,7 @@ func TestFormerOwnerGetsTheirProxyBack(t *testing.T) {
 	delete(m.sessions, 1)
 	signOut(t, service, 1)
 	m.sessions[2] = bob
-	if err := service.Claim(as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
+	if err := service.Claim(context.Background(), as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
 		t.Fatal(err)
 	}
 	service, _, _ = start(t, root, m)
@@ -761,7 +810,7 @@ func TestClaimRestartGivesTheProxyToTheFormerOwner(t *testing.T) {
 			delete(m.sessions, 1)
 			signOut(t, service, 1)
 			m.sessions[2], m.proxies[bob] = bob, bobs
-			if err := service.Claim(as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
+			if err := service.Claim(context.Background(), as(bob, 2)); !errors.Is(err, control.ErrRestarting) {
 				t.Fatalf("claim = %v", err)
 			}
 			if signedIn {
@@ -815,21 +864,21 @@ func TestAdministratorTakesOver(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := service.TakeOver(as(bob, 2), core.stop); !errors.Is(err, control.ErrOwnedByOtherUser) {
+	if err := service.TakeOver(context.Background(), as(bob, 2), core.stop); !errors.Is(err, control.ErrOwnedByOtherUser) {
 		t.Fatalf("a take-over without an administrator's rights: %v", err)
 	}
 	if core.stops != 0 || !core.running || m.restarts != 0 || m.proxies[alice] != sysproxy.Core(9347) {
 		t.Fatalf("%d stops, running %v, %d restarts", core.stops, core.running, m.restarts)
 	}
 	core.stopErr = errors.New("stuck")
-	if err := service.TakeOver(elevated(bob, 2), core.stop); err == nil || errors.Is(err, control.ErrRestarting) {
+	if err := service.TakeOver(context.Background(), elevated(bob, 2), core.stop); err == nil || errors.Is(err, control.ErrRestarting) {
 		t.Fatalf("a take-over that could not stop the tunnel: %v", err)
 	}
 	if record, _, _ := LoadRecord(root); record.SID != alice || m.restarts != 0 {
 		t.Fatalf("record %+v after %d restarts", record, m.restarts)
 	}
 	core.stopErr = nil
-	if err := service.TakeOver(elevated(bob, 2), core.stop); !errors.Is(err, control.ErrRestarting) {
+	if err := service.TakeOver(context.Background(), elevated(bob, 2), core.stop); !errors.Is(err, control.ErrRestarting) {
 		t.Fatalf("take-over = %v", err)
 	}
 	if core.stops != 2 || core.running || m.restarts != 1 {
@@ -867,11 +916,11 @@ func TestAdministratorTakesOver(t *testing.T) {
 		t.Fatalf("resumed %v", core.resumed)
 	}
 	// With nothing to take over, a take-over is a claim: of a stopped tunnel, or of one's own.
-	if err := service.TakeOver(elevated(bob, 4), core.stop); err != nil || core.stops != 0 {
+	if err := service.TakeOver(context.Background(), elevated(bob, 4), core.stop); err != nil || core.stops != 0 {
 		t.Fatalf("the owner's take-over = %v after %d stops", err, core.stops)
 	}
 	core.running = false
-	if err := service.TakeOver(elevated(alice, 3), core.stop); !errors.Is(err, control.ErrRestarting) || core.stops != 0 {
+	if err := service.TakeOver(context.Background(), elevated(alice, 3), core.stop); !errors.Is(err, control.ErrRestarting) || core.stops != 0 {
 		t.Fatalf("a take-over of a stopped tunnel = %v after %d stops", err, core.stops)
 	}
 }
@@ -893,7 +942,7 @@ func TestTakeOverKeepsTheProxyForTheNextSignIn(t *testing.T) {
 	// Her session went away without a sign-out the service heard of.
 	delete(m.sessions, 1)
 	m.sessions[2] = bob
-	if err := service.TakeOver(elevated(bob, 2), core.stop); !errors.Is(err, control.ErrRestarting) {
+	if err := service.TakeOver(context.Background(), elevated(bob, 2), core.stop); !errors.Is(err, control.ErrRestarting) {
 		t.Fatalf("take-over = %v", err)
 	}
 	if _, saved, _ := (kept{home}).previousProxy(); !saved || m.proxies[alice] != sysproxy.Core(9347) {

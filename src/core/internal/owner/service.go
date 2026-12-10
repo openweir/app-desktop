@@ -45,8 +45,8 @@ type Platform interface {
 	// MayClaim refuses a caller who may not own the tunnel from where they are, before a
 	// claim or take-over makes them the owner. Windows lets every caller the pipe verified
 	// claim; Linux allows only a user in an active local session (docs/architecture.md
-	// "Linux", D66). The owner claiming again is not asked.
-	MayClaim(caller peer.Identity) error
+	// "Linux", D66). The owner claiming again is not asked. It gives up when ctx ends.
+	MayClaim(ctx context.Context, caller peer.Identity) error
 }
 
 // Core is the dispatcher's side of the tunnel. ResumeContext and SuspendContext give up on
@@ -246,19 +246,23 @@ func (s *Service) ResumeAllowed() bool {
 
 // Claim takes on caller when the service has no owner, is theirs, or the owner's tunnel is
 // down. Whether that tunnel would come back at the owner's next sign-in does not hold the
-// service: the owner may never sign in again.
-func (s *Service) Claim(caller peer.Identity) error {
+// service: the owner may never sign in again. A claim whose ctx ended while the platform was
+// asked changes nothing.
+func (s *Service) Claim(ctx context.Context, caller peer.Identity) error {
 	if !validUserID(caller.UserID) {
 		return fmt.Errorf("caller %q has no user ID", caller.UserID)
 	}
 	if evicts(caller) {
 		return errors.New("root takes the tunnel over for another user and never owns it")
 	}
-	if err := s.mayClaim(caller); err != nil {
+	if err := s.mayClaim(ctx, caller); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return s.claimLocked(caller)
 }
 
@@ -268,14 +272,14 @@ func (s *Service) Claim(caller peer.Identity) error {
 // next sign-in when the service cannot write them. Then the service restarts for caller, as
 // for any new owner. Anyone else waits for the tunnel, as with Claim. On Linux root, whom
 // pkexec runs the helper as, ends the owner's claim instead (evict).
-func (s *Service) TakeOver(caller peer.Identity, stop func() error) error {
+func (s *Service) TakeOver(ctx context.Context, caller peer.Identity, stop func() error) error {
 	if !validUserID(caller.UserID) {
 		return fmt.Errorf("caller %q has no user ID", caller.UserID)
 	}
 	if evicts(caller) {
 		return s.evict(caller, stop)
 	}
-	if err := s.mayClaim(caller); err != nil {
+	if err := s.mayClaim(ctx, caller); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -308,15 +312,18 @@ func (s *Service) TakeOver(caller peer.Identity, stop func() error) error {
 // mayClaim asks the platform whether caller may become the owner from where they are. The
 // owner claiming again, from another session say, is not asked: Admit lets them in anyway.
 // An owner never changes without a restart, which refuses every claim, so the answer holds
-// until claimLocked.
-func (s *Service) mayClaim(caller peer.Identity) error {
+// until claimLocked. Past ctx's end it refuses, so a claim that waited for the platform past
+// its caller's deadline makes no one the owner.
+func (s *Service) mayClaim(ctx context.Context, caller peer.Identity) error {
 	s.mu.Lock()
 	owns := s.owner != nil && s.owner.SID == caller.UserID
 	s.mu.Unlock()
-	if owns {
-		return nil
+	if !owns {
+		if err := s.platform.MayClaim(ctx, caller); err != nil {
+			return err
+		}
 	}
-	return s.platform.MayClaim(caller)
+	return ctx.Err()
 }
 
 func (s *Service) claimLocked(caller peer.Identity) error {

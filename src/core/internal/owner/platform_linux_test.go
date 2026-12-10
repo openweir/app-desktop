@@ -2,6 +2,7 @@ package owner
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -31,7 +32,7 @@ func (s *seats) Users() ([]uint32, error) {
 	return uids, s.err
 }
 
-func (s *seats) User(uid uint32) (logind.User, error) {
+func (s *seats) User(_ context.Context, uid uint32) (logind.User, error) {
 	if s.err != nil {
 		return logind.User{}, s.err
 	}
@@ -42,7 +43,7 @@ func (s *seats) User(uid uint32) (logind.User, error) {
 	return user, nil
 }
 
-func (s *seats) SessionOf(pid uint32) (logind.Session, error) {
+func (s *seats) SessionOf(_ context.Context, pid uint32) (logind.Session, error) {
 	if s.err != nil {
 		return logind.Session{}, s.err
 	}
@@ -128,7 +129,7 @@ func TestLinuxClaimNeedsAnActiveLocalSession(t *testing.T) {
 		graphical("2", 1000), {ID: "7", UID: 1000, Class: "user", State: "active", Remote: true},
 	}}
 	users.users[1000] = user
-	if err := platform.MayClaim(peer.Identity{UserID: "1000", SessionID: 1000}); err != nil {
+	if err := platform.MayClaim(context.Background(), peer.Identity{UserID: "1000", SessionID: 1000}); err != nil {
 		t.Fatalf("claim from the display session: %v", err)
 	}
 	for name, display := range map[string]logind.Session{
@@ -138,18 +139,18 @@ func TestLinuxClaimNeedsAnActiveLocalSession(t *testing.T) {
 		"greeter":     {ID: "2", UID: 1000, Class: "greeter", State: "active"},
 	} {
 		users.users[1000] = logind.User{UID: 1000, Display: "2", Sessions: []logind.Session{display}}
-		if err := platform.MayClaim(peer.Identity{UserID: "1000"}); !errors.Is(err, errNotLocal) {
+		if err := platform.MayClaim(context.Background(), peer.Identity{UserID: "1000"}); !errors.Is(err, errNotLocal) {
 			t.Errorf("claim from a display session %s: %v", name, err)
 		}
 	}
 	users.users[1000] = logind.User{UID: 1000, Sessions: []logind.Session{graphical("2", 1000)}}
-	if err := platform.MayClaim(peer.Identity{UserID: "1000"}); !errors.Is(err, errNotLocal) {
+	if err := platform.MayClaim(context.Background(), peer.Identity{UserID: "1000"}); !errors.Is(err, errNotLocal) {
 		t.Errorf("claim without a display session: %v", err)
 	}
-	if err := platform.MayClaim(peer.Identity{UserID: "1001"}); !errors.Is(err, errNotLocal) {
+	if err := platform.MayClaim(context.Background(), peer.Identity{UserID: "1001"}); !errors.Is(err, errNotLocal) {
 		t.Errorf("claim by a user logind does not track: %v", err)
 	}
-	if err := platform.MayClaim(peer.Identity{UserID: alice + "x"}); err == nil {
+	if err := platform.MayClaim(context.Background(), peer.Identity{UserID: alice + "x"}); err == nil {
 		t.Error("claim without a uid")
 	}
 
@@ -161,17 +162,17 @@ func TestLinuxClaimNeedsAnActiveLocalSession(t *testing.T) {
 	users.processes[42] = graphical("9", 1001) // su to alice in bob's session, or a stale pid
 	users.processes[44] = logind.Session{ID: "1", UID: 1000, Class: "manager", State: "active"}
 	for _, pid := range []uint32{40, 42} {
-		if err := platform.mayClaim(1000, pid); !errors.Is(err, errNotLocal) {
+		if err := platform.mayClaim(context.Background(), 1000, pid); !errors.Is(err, errNotLocal) {
 			t.Errorf("claim from process %d: %v", pid, err)
 		}
 	}
 	for _, pid := range []uint32{41, 43, 44} {
-		if err := platform.mayClaim(1000, pid); err != nil {
+		if err := platform.mayClaim(context.Background(), 1000, pid); err != nil {
 			t.Errorf("claim from process %d: %v", pid, err)
 		}
 	}
 	users.err = errors.New("no bus")
-	if err := platform.mayClaim(1000, 41); err == nil || errors.Is(err, errNotLocal) {
+	if err := platform.mayClaim(context.Background(), 1000, 41); err == nil || errors.Is(err, errNotLocal) {
 		t.Errorf("claim without logind: %v", err)
 	}
 }

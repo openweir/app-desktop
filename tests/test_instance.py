@@ -3,6 +3,7 @@ themselves are in test_desktop.py."""
 
 import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -132,3 +133,61 @@ def test_a_pipe_is_this_users_by_its_server_process(
         windows_identity, "process_sid", lambda asked: server if asked == pid else ""
     )
     assert instance._pipe_server_is_this_user(7) is ours
+
+
+def test_the_first_ui_takes_nothing_from_another_users_process(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Anyone may find the server's name (Windows lists every pipe) and take it while this
+    user's UI is not listening; another user's process then reaches the UI, which must not
+    quit or open their link for them."""
+    first = SingleInstance(tmp_path)
+    assert first.claim()
+    monkeypatch.setattr(instance, "_client_is_this_user", lambda socket: False)
+    socket = QLocalSocket()
+    try:
+        with (
+            qtbot.assertNotEmitted(first.quit_requested, wait=300),
+            qtbot.assertNotEmitted(first.activated),
+        ):
+            socket.connectToServer(first.name)
+            assert socket.waitForConnected(1000)
+            socket.write(instance.QUIT)
+            socket.waitForBytesWritten(1000)
+    finally:
+        socket.abort()
+        first.release()
+
+
+LATER_UI = """
+import sys
+from pathlib import Path
+from PySide6.QtCore import QCoreApplication
+from openweir.desktop.instance import SingleInstance
+app = QCoreApplication(sys.argv)
+sys.exit(1 if SingleInstance(Path(sys.argv[1])).claim() else 0)
+"""
+
+
+def test_a_name_another_process_serves_is_left_for_a_new_one(qtbot: QtBot, tmp_path: Path) -> None:
+    """Taken before this user's UI listens, its name would leave the later UIs no way to it."""
+    taken = SingleInstance(tmp_path)
+    assert taken.claim()
+    squatted = taken.name
+    taken._lock.unlock()  # its server runs on, as another user's would
+    first = SingleInstance(tmp_path)
+    try:
+        assert first.claim()
+        assert first.name not in ("", squatted)
+        # In a process of its own: on Windows a write to the pipe completes as it is read.
+        later = subprocess.Popen([sys.executable, "-c", LATER_UI, str(tmp_path)])
+        try:
+            with qtbot.waitSignal(first.activated, timeout=10_000):
+                pass
+            assert later.wait(timeout=10) == 0
+        finally:
+            later.kill()
+            later.wait()
+    finally:
+        first.release()
+        taken.release()

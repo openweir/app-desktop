@@ -1,6 +1,8 @@
 import asyncio
 import re
 import threading
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -80,6 +82,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.agents.append(self.headers.get("User-Agent", ""))
         if self.path == "/missing":
             self.send_error(404)
+            return
+        if self.path == "/to-ftp":
+            self.send_response(302)
+            self.send_header("Location", "ftp://127.0.0.1/sub.yaml")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         body = SAMPLE_CONFIG.encode() if self.path != "/big" else b"x" * 4096
         self.send_response(200)
@@ -222,3 +230,18 @@ def test_url_fetcher_rejects_other_schemes_and_dead_hosts(server: str) -> None:
     with pytest.raises(ProfileError) as raised:
         asyncio.run(fetcher.fetch(closed))
     assert raised.value.code == "download_failed"
+
+
+def test_a_redirect_leaves_http_for_nothing(server: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A subscription's link carries its token: urllib would follow it to FTP, in the clear."""
+    opened: list[str] = []
+
+    def ftp_open(handler: object, request: urllib.request.Request) -> None:
+        opened.append(request.full_url)
+        raise urllib.error.URLError("no FTP here")
+
+    monkeypatch.setattr(urllib.request.FTPHandler, "ftp_open", ftp_open)
+    with pytest.raises(ProfileError) as raised:
+        asyncio.run(UrlFetcher().fetch(server + "/to-ftp"))
+    assert raised.value.code == "http_error"
+    assert opened == []

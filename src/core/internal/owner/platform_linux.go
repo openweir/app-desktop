@@ -3,6 +3,7 @@
 package owner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -53,7 +54,7 @@ func (p *linuxPlatform) SecureDir(dir, reader string) error { return p.dirs.secu
 
 // signedIn is the logind user whose uid is session, while they are signed in.
 func (p *linuxPlatform) signedIn(session uint32) (logind.User, error) {
-	user, err := p.logind.User(session)
+	user, err := p.logind.User(context.Background(), session)
 	if errors.Is(err, logind.ErrNoUser) || (err == nil && !user.SignedIn()) {
 		return logind.User{}, fmt.Errorf("user %d is not signed in", session)
 	}
@@ -125,12 +126,12 @@ func (p *linuxPlatform) account(session uint32) (string, error) {
 // every user's traffic, so only the user in front of the machine may turn it on.
 var errNotLocal = errors.New("only a user in an active session at this machine may own the tunnel")
 
-func (p *linuxPlatform) MayClaim(caller peer.Identity) error {
+func (p *linuxPlatform) MayClaim(ctx context.Context, caller peer.Identity) error {
 	uid, ok := parseUID(caller.UserID)
 	if !ok {
 		return fmt.Errorf("caller %q has no uid", caller.UserID)
 	}
-	return p.mayClaim(uid, callerPID(caller))
+	return p.mayClaim(ctx, uid, callerPID(caller))
 }
 
 // callerPID is the caller's process, whose session decides a claim. The verifier checked it
@@ -142,9 +143,9 @@ func callerPID(caller peer.Identity) uint32 { return caller.ProcessID }
 // (as GNOME and KDE start them), and is judged as polkit judges it: by the user's display
 // session, the graphical one they signed in to. A process in someone else's session is
 // refused: it is not the user at this machine, or no longer the caller's process.
-func (p *linuxPlatform) mayClaim(uid, pid uint32) error {
+func (p *linuxPlatform) mayClaim(ctx context.Context, uid, pid uint32) error {
 	if pid != 0 {
-		session, err := p.logind.SessionOf(pid)
+		session, err := p.logind.SessionOf(ctx, pid)
 		switch {
 		case err == nil && session.UID != uid:
 			return fmt.Errorf("%w: process %d runs in user %d's session %s", errNotLocal, pid, session.UID, session.ID)
@@ -154,7 +155,7 @@ func (p *linuxPlatform) mayClaim(uid, pid uint32) error {
 			return fmt.Errorf("find the caller's session: %w", err)
 		}
 	}
-	user, err := p.logind.User(uid)
+	user, err := p.logind.User(ctx, uid)
 	if errors.Is(err, logind.ErrNoUser) {
 		return fmt.Errorf("%w: user %d is not signed in", errNotLocal, uid)
 	} else if err != nil {

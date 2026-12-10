@@ -75,20 +75,20 @@ func (b *Bus) Close() error {
 }
 
 // call calls logind's method on path with args and stores its answer in results.
-func (b *Bus) call(path dbus.ObjectPath, method string, args []any, results ...any) error {
+func (b *Bus) call(ctx context.Context, path dbus.ObjectPath, method string, args []any, results ...any) error {
 	conn, err := b.connection()
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	return conn.Object(destination, path).CallWithContext(ctx, method, 0, args...).Store(results...)
 }
 
 // properties are those of path's iface.
-func (b *Bus) properties(path dbus.ObjectPath, iface string) (map[string]dbus.Variant, error) {
+func (b *Bus) properties(ctx context.Context, path dbus.ObjectPath, iface string) (map[string]dbus.Variant, error) {
 	var values map[string]dbus.Variant
-	err := b.call(path, properties+".GetAll", []any{iface}, &values)
+	err := b.call(ctx, path, properties+".GetAll", []any{iface}, &values)
 	return values, err
 }
 
@@ -110,7 +110,7 @@ func (b *Bus) Users() ([]uint32, error) {
 		Name string
 		Path dbus.ObjectPath
 	}
-	if err := b.call(managerPath, manager+".ListUsers", nil, &users); err != nil {
+	if err := b.call(context.Background(), managerPath, manager+".ListUsers", nil, &users); err != nil {
 		return nil, fmt.Errorf("list logind's users: %w", err)
 	}
 	uids := make([]uint32, 0, len(users))
@@ -120,15 +120,15 @@ func (b *Bus) Users() ([]uint32, error) {
 	return uids, nil
 }
 
-func (b *Bus) User(uid uint32) (User, error) {
+func (b *Bus) User(ctx context.Context, uid uint32) (User, error) {
 	var path dbus.ObjectPath
-	if err := b.call(managerPath, manager+".GetUser", []any{uid}, &path); err != nil {
+	if err := b.call(ctx, managerPath, manager+".GetUser", []any{uid}, &path); err != nil {
 		if named(err, "org.freedesktop.login1.NoSuchUser") {
 			return User{}, ErrNoUser
 		}
 		return User{}, fmt.Errorf("find logind's user %d: %w", uid, err)
 	}
-	values, err := b.properties(path, userInterface)
+	values, err := b.properties(ctx, path, userInterface)
 	if gone(err) {
 		return User{}, ErrNoUser
 	} else if err != nil {
@@ -139,7 +139,7 @@ func (b *Bus) User(uid uint32) (User, error) {
 		return User{}, fmt.Errorf("read logind's user %d: %w", uid, err)
 	}
 	for _, path := range sessions {
-		values, err := b.properties(path, sessionInterface)
+		values, err := b.properties(ctx, path, sessionInterface)
 		if gone(err) {
 			continue // it ended meanwhile
 		} else if err != nil {
@@ -154,15 +154,15 @@ func (b *Bus) User(uid uint32) (User, error) {
 	return user, nil
 }
 
-func (b *Bus) SessionOf(pid uint32) (Session, error) {
+func (b *Bus) SessionOf(ctx context.Context, pid uint32) (Session, error) {
 	var path dbus.ObjectPath
-	if err := b.call(managerPath, manager+".GetSessionByPID", []any{pid}, &path); err != nil {
+	if err := b.call(ctx, managerPath, manager+".GetSessionByPID", []any{pid}, &path); err != nil {
 		if named(err, "org.freedesktop.login1.NoSessionForPID") {
 			return Session{}, ErrNoSession
 		}
 		return Session{}, fmt.Errorf("find the logind session of process %d: %w", pid, err)
 	}
-	values, err := b.properties(path, sessionInterface)
+	values, err := b.properties(ctx, path, sessionInterface)
 	if gone(err) {
 		return Session{}, ErrNoSession
 	} else if err != nil {
@@ -178,7 +178,7 @@ func (b *Bus) SessionOf(pid uint32) (Session, error) {
 // inhibit takes a delay lock on sleep, which lasts until the file it returns is closed.
 func (b *Bus) inhibit() (io.Closer, error) {
 	var fd dbus.UnixFD
-	if err := b.call(managerPath, manager+".Inhibit", []any{"sleep", product.DisplayName,
+	if err := b.call(context.Background(), managerPath, manager+".Inhibit", []any{"sleep", product.DisplayName,
 		"Bring the tunnel down before the machine sleeps", "delay"}, &fd); err != nil {
 		return nil, err
 	}

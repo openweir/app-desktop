@@ -98,18 +98,22 @@ func serialized(request *controlpb.Request) bool {
 
 // discardable serialized requests take the operation lock, but nothing they do is left half
 // done when they return after their caller gave up: the checks and previews that run
-// mihomo's parser, the GEO reads that wait for the engine's lifecycle lock, and a GEO
-// upload, which persists nothing once its deadline passed. One that runs late keeps the
-// lock until it returns and its answer is dropped. The watchdog takes it for a hung core
-// only once it outlived its method's host budget, whatever shorter deadline the caller
-// gave it: a parse does not speed up for a caller in a hurry, and replacing the host
-// would take the tunnel down for a read.
+// mihomo's parser, the GEO reads that wait for the engine's lifecycle lock, a GEO upload,
+// which persists nothing once its deadline passed, and a claim, which makes no one the owner
+// once its deadline passed while logind was asked. A take-over is not one: late, it may have
+// stopped the other user's tunnel without making the caller its owner. One that runs late
+// keeps the lock until it returns and its answer is dropped. The watchdog takes it for a hung
+// core only once it outlived its method's host budget, whatever shorter deadline the caller
+// gave it: a parse or logind does not speed up for a caller in a hurry, and replacing the
+// host would take the tunnel down for a read.
 func discardable(request *controlpb.Request) bool {
 	switch request.Method.(type) {
 	case *controlpb.Request_Validate, *controlpb.Request_InspectSource, *controlpb.Request_PreviewGroup,
 		*controlpb.Request_MatchRule, *controlpb.Request_ConvertToPlan, *controlpb.Request_ExportPlan,
 		*controlpb.Request_ListGeoCategories, *controlpb.Request_GetGeoUpdate, *controlpb.Request_UploadGeo:
 		return true
+	case *controlpb.Request_Claim:
+		return !request.GetClaim().GetTakeOver()
 	default:
 		return false
 	}
@@ -127,14 +131,18 @@ func (d *Dispatcher) fail(failure operation.Failure) {
 // schedule is how a request with budget runs: the executor it waits for, the margin kept
 // from its budget for the answer, how long past its deadline the work may run before the
 // watchdog takes it for a hung core, and the least time it needs left to start at all.
+// A read, like discardable work, counts as hung only once it outlived its method's host
+// budget: every verified caller may read with a deadline a millisecond away, and scheduling
+// alone can outlast that.
 func (d *Dispatcher) schedule(request *controlpb.Request, budget time.Duration) (executor *operation.Executor, margin, grace, least time.Duration) {
 	margin = min(5*time.Second, budget/5)
-	if !serialized(request) {
-		return d.reads, margin, margin, 0
-	}
 	method := methodName(request)
+	late := max(margin, hostBudget(method)-(budget-margin))
+	if !serialized(request) {
+		return d.reads, margin, late, 0
+	}
 	if discardable(request) {
-		grace = max(margin, hostBudget(method)-(budget-margin))
+		grace = late
 	}
 	return d.operations, margin, grace, minimum(method)
 }

@@ -28,7 +28,7 @@ func (s *seats) Users() ([]uint32, error) {
 	return uids, s.err
 }
 
-func (s *seats) User(uid uint32) (User, error) {
+func (s *seats) User(_ context.Context, uid uint32) (User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
@@ -41,7 +41,7 @@ func (s *seats) User(uid uint32) (User, error) {
 	return user, nil
 }
 
-func (s *seats) SessionOf(uint32) (Session, error) { return Session{}, ErrNoSession }
+func (s *seats) SessionOf(context.Context, uint32) (Session, error) { return Session{}, ErrNoSession }
 
 func (s *seats) set(uid uint32, sessions ...Session) {
 	s.mu.Lock()

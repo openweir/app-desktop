@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -32,6 +33,8 @@ type fakeHost struct {
 	stopErr       error
 	// tookOver lists who asked to take over; the owner package decides who may.
 	tookOver []string
+	// claimTakes is how long the platform takes to say whether a caller may claim.
+	claimTakes time.Duration
 }
 
 func (h *fakeHost) Ownership(caller peer.Identity) controlpb.Ownership {
@@ -51,9 +54,12 @@ func (h *fakeHost) Admit(caller peer.Identity) error {
 	return ErrOwnedByOtherUser
 }
 
-func (h *fakeHost) Claim(peer.Identity) error { return h.claimErr }
+func (h *fakeHost) Claim(context.Context, peer.Identity) error {
+	time.Sleep(h.claimTakes)
+	return h.claimErr
+}
 
-func (h *fakeHost) TakeOver(caller peer.Identity, stop func() error) error {
+func (h *fakeHost) TakeOver(_ context.Context, caller peer.Identity, stop func() error) error {
 	h.tookOver = append(h.tookOver, caller.UserID)
 	if err := stop(); err != nil {
 		return err

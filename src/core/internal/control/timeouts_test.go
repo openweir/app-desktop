@@ -354,6 +354,36 @@ func TestLateReadIsDroppedWithoutReplacingTheHost(t *testing.T) {
 	}
 }
 
+// slowGroups takes a moment to list the groups, as a busy core may.
+type slowGroups struct{ unlinked }
+
+func (slowGroups) ListGroups(controlpb.GroupSort, bool) []*controlpb.ProxyGroup {
+	time.Sleep(100 * time.Millisecond)
+	return nil
+}
+
+// Any verified caller may read, and may ask for a deadline a millisecond away: a read that
+// outlives it is dropped, as a late parse is. Taking it for a hung core let anyone have the
+// service replaced, tunnel and all, by reading in a hurry.
+func TestAReadInAHurryDoesNotReplaceTheHost(t *testing.T) {
+	hung := make(chan operation.Failure, 1)
+	d := New(Options{Engine: slowGroups{}, OnUnresponsive: func(f operation.Failure) { hung <- f }})
+	defer d.Close()
+	r := request(9, func(r *controlpb.Request) {
+		r.Method = &controlpb.Request_ListGroups{ListGroups: &controlpb.ListGroupsRequest{}}
+	})
+	r.TimeoutMs = 10
+	expectError(t, call(t, d, r), 9, CodeTimeout)
+	select {
+	case failure := <-hung:
+		t.Fatalf("the host was replaced for %s", failure.Method)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if d.unresponsive.Load() || call(t, d, request(10, getInfo)).GetGetInfo() == nil {
+		t.Fatal("the dispatcher stopped answering after a hurried read")
+	}
+}
+
 // What counts as hung depends on the method, not on how little time its caller gave it.
 func TestSchedule(t *testing.T) {
 	d := New(Options{Engine: unlinked{}})
@@ -381,6 +411,7 @@ func TestSchedule(t *testing.T) {
 		{"stop", stopRequest, 25 * time.Second, false, 0, time.Second, 20 * time.Second},
 		{"select", selectProxy, 12 * time.Second, false, 0, time.Second, 9600 * time.Millisecond},
 		{"list groups", listGroups, 12 * time.Second, true, 2400 * time.Millisecond, 0, 12 * time.Second},
+		{"hurried list groups", listGroups, 10 * time.Millisecond, true, 12*time.Second - 8*time.Millisecond, 0, 12 * time.Second},
 	} {
 		executor, margin, grace, least := d.schedule(request(1, test.method), test.budget)
 		if (executor == d.reads) != test.reads || grace != test.grace || least != test.least {
@@ -445,4 +476,47 @@ func TestWaitReturnsOnceTheWorkInTheCoreDid(t *testing.T) {
 		t.Fatal("Wait did not return after the Start")
 	}
 	<-first
+}
+
+// Linux asks logind whether a caller may claim, as often as the caller has sessions, and the
+// caller chooses their deadline: a claim that finds out late changes nothing, and is dropped
+// as a late read is rather than taken for a hung core.
+func TestALateClaimDoesNotReplaceTheHost(t *testing.T) {
+	hung := make(chan operation.Failure, 1)
+	host := &fakeHost{owner: "owner", claimTakes: 1200 * time.Millisecond}
+	d := New(Options{Engine: unlinked{}, HostMethods: true, Host: host,
+		OnUnresponsive: func(f operation.Failure) { hung <- f }})
+	defer d.Close()
+	r := request(9, claimRequest)
+	r.TimeoutMs = 1300 // 1.04 s to work: enough to start, not to hear back from logind
+	expectError(t, callAs(t, d, context.Background(), peer.Identity{UserID: "intruder"}, r), 9, CodeTimeout)
+	select {
+	case failure := <-hung:
+		t.Fatalf("the host was replaced for %s", failure.Method)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if d.unresponsive.Load() || call(t, d, request(10, getInfo)).GetGetInfo() == nil {
+		t.Fatal("the dispatcher stopped answering after a late claim")
+	}
+}
+
+type slowStop struct{ unlinked }
+
+func (slowStop) Stop() error { time.Sleep(1200 * time.Millisecond); return nil }
+
+// A take-over that outlives its deadline may have stopped the other user's tunnel without
+// making the caller its owner: only replacing the host restores what the record says runs.
+func TestALateTakeOverReplacesTheHost(t *testing.T) {
+	hung := make(chan operation.Failure, 1)
+	d := New(Options{Engine: slowStop{}, HostMethods: true, Host: &fakeHost{owner: "owner"},
+		OnUnresponsive: func(f operation.Failure) { hung <- f }})
+	defer d.Close()
+	r := request(9, takeOverRequest)
+	r.TimeoutMs = 1300
+	expectError(t, callAs(t, d, context.Background(), peer.Identity{UserID: "admin"}, r), 9, CodeTimeout)
+	select {
+	case <-hung:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a late take-over left the host in place")
+	}
 }

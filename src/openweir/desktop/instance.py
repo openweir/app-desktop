@@ -17,7 +17,8 @@ their own and other users cannot work it out ahead of time. A name proves nothin
 Windows lists every pipe to every user, and anyone can take a name while this user's UI is not
 listening on it (on Linux in a shared /tmp too). So a later UI and ``--quit`` write only to a
 server that runs as their own user: on Windows the user in the token of the pipe's server
-process, elsewhere the uid of the socket's peer.
+process, elsewhere the uid of the socket's peer. The first UI likewise reads only from a client
+that runs as its user, and finding its name taken, makes a new key and listens on that.
 """
 
 from __future__ import annotations
@@ -89,8 +90,11 @@ def _own_key(directory: Path) -> str:
     Readable by this user alone: mode 0600, and on Windows the data directory's own ACL in the
     user's profile."""
     key = read_key(directory)
-    if key is not None:
-        return key
+    return key if key is not None else _new_key(directory)
+
+
+def _new_key(directory: Path) -> str:
+    """A new key in place of the one there, which a later UI reads on its next attempt."""
     key = secrets.token_hex(16)
     path = directory / KEY_NAME
     part = path.with_name(KEY_NAME + ".part")
@@ -112,25 +116,57 @@ def _serves_this_user(socket: QLocalSocket) -> bool:
     return _peer_uid(descriptor) == os.geteuid()
 
 
+def _client_is_this_user(socket: QLocalSocket) -> bool:
+    """Whether the process that connected to this UI's server runs as this process's user."""
+    descriptor = socket.socketDescriptor()
+    if descriptor == -1:
+        return False
+    if sys.platform == "win32":
+        return _pipe_process_is_this_user(_pipe_client_pid(descriptor))
+    return _peer_uid(descriptor) == os.geteuid()
+
+
 def _pipe_server_is_this_user(handle: int) -> bool:
-    """The kernel names the process serving the pipe, and that process's token its user;
-    another user's process does not let this one read its token, which counts as not."""
-    pid = _pipe_server_pid(handle)
+    return _pipe_process_is_this_user(_pipe_server_pid(handle))
+
+
+def _pipe_process_is_this_user(pid: int | None) -> bool:
+    """The kernel names the process at the pipe's other end, and that process's token its
+    user; another user's process does not let this one read its token, which counts as not."""
     user = windows_identity.current_sid()
     return pid is not None and bool(user) and windows_identity.process_sid(pid) == user
 
 
 def _pipe_server_pid(handle: int) -> int | None:
     """The process serving the named pipe ``handle``; None when the kernel does not say."""
+    return _pipe_pid(handle, "GetNamedPipeServerProcessId")
+
+
+def _pipe_client_pid(handle: int) -> int | None:
+    """The process that connected to the named pipe ``handle``."""
+    return _pipe_pid(handle, "GetNamedPipeClientProcessId")
+
+
+def _pipe_pid(handle: int, function: str) -> int | None:
     if sys.platform != "win32":
         return None
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.GetNamedPipeServerProcessId.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG))
-    kernel.GetNamedPipeServerProcessId.restype = wintypes.BOOL
+    call = getattr(kernel, function)
+    call.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG))
+    call.restype = wintypes.BOOL
     pid = wintypes.ULONG()
-    if not kernel.GetNamedPipeServerProcessId(handle, ctypes.byref(pid)):
+    if not call(handle, ctypes.byref(pid)):
         return None
     return pid.value
+
+
+def _served(name: str) -> bool:
+    """Whether a process listens on ``name`` already."""
+    socket = QLocalSocket()
+    socket.connectToServer(name)
+    served = socket.waitForConnected(CONNECT_TIMEOUT_MS)
+    socket.abort()
+    return served
 
 
 def _peer_uid(descriptor: int) -> int | None:
@@ -278,28 +314,40 @@ class SingleInstance(QObject):
         self._lock.unlock()
 
     def _listen(self) -> None:
-        try:
-            key = _own_key(self._directory)
-        except OSError as error:
-            # The UI runs on; later ones cannot reach it and exit without showing it.
-            _log.warning("cannot write %s: %s", KEY_NAME, error)
-            return
-        self.name = server_name(self._directory, key)
-        server = QLocalServer(self)
-        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
-        # A UI that crashed leaves its socket file behind on macOS; the lock says it is gone.
-        QLocalServer.removeServer(self.name)
-        server.newConnection.connect(self._accept)
-        if server.listen(self.name):
-            self._server = server
+        # Its name may be taken while no UI listens: by another process, or on Linux by another
+        # user's file in /tmp. A new key gives a name no one could know to take.
+        for renew in (False, True):
+            try:
+                key = (_new_key if renew else _own_key)(self._directory)
+            except OSError as error:
+                # The UI runs on; later ones cannot reach it and exit without showing it.
+                _log.warning("cannot write %s: %s", KEY_NAME, error)
+                return
+            name = server_name(self._directory, key)
+            if _served(name):
+                continue
+            server = QLocalServer(self)
+            server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+            # A UI that crashed leaves its socket file behind on macOS; the lock says it is gone.
+            QLocalServer.removeServer(name)
+            server.newConnection.connect(self._accept)
+            if server.listen(name):
+                self.name, self._server = name, server
+                return
+            server.deleteLater()
+        _log.warning("cannot listen for the next UIs")
 
     def _accept(self) -> None:
         if self._server is None:
             return
         # The server owns the sockets; a slot that captured one would outlive it.
         while (socket := self._server.nextPendingConnection()) is not None:
-            socket.readyRead.connect(self._read)
             socket.disconnected.connect(socket.deleteLater)
+            if not _client_is_this_user(socket):
+                _log.warning("refused a connection from another user's process")
+                socket.abort()
+                continue
+            socket.readyRead.connect(self._read)
 
     def _read(self) -> None:
         socket = self.sender()

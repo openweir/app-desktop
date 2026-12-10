@@ -701,7 +701,10 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
     对端以本用户身份运行，不是就断开、什么也不写（记一行警告），按连接失败处理。Windows 上用
     `GetNamedPipeServerProcessId` 取管道服务端的进程，比较它的令牌用户 SID 和自己的（读不了对方的令牌，如别的用户
     的进程，算作不是）；macOS 用 `getpeereid`、Linux 用 `SO_PEERCRED` 取 socket 对端监听时的 uid，与自己的
-    有效 uid 比较。别人占着这个名字时，后来的界面送不到消息，只是退出；`--quit` 等满 10 秒以 1 退出。
+    有效 uid 比较。反过来，第一个界面只读本用户进程的连接（Windows 用 `GetNamedPipeClientProcessId`，macOS、
+    Linux 同样取 socket 对端的 uid），别的用户的进程连上来就断开，所以它们关不掉界面、也递不进链接。第一个界面
+    监听前先看名字是否已有进程在听、或者监听失败（Linux 上 `/tmp` 里别人的同名文件删不掉），是就重新生成
+    `ui.key`、换新名字监听；后来的界面每次连接前都读 `ui.key`，跟着找到新名字。
 - **`--quit`**：`OpenWeir.exe --quit`（macOS 上是 `OpenWeir.app/Contents/MacOS/OpenWeir --quit`）不启动界面，只请
   正在运行的界面退出：拿不到锁时发一行 `quit`，第一个界面收到后不断开隧道，直接离开事件循环（D41）；
   然后每 100 毫秒试一次锁，拿到（界面已关闭数据库并放开锁，或进程已经不在）就放开并以 0 退出，10 秒还拿不到
