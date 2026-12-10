@@ -159,16 +159,6 @@ def test_deleting_and_restoring_a_plan(tmp_path: Path, routing: RoutingStore) ->
     assert routing.plans() == (DEFAULT, second)  # back in its place
 
 
-def test_ordering_plans(routing: RoutingStore) -> None:
-    plans = [Plan(f"p{n}", f"方案 {n}", DIRECT) for n in range(4)]
-    for plan in plans:
-        routing.put_plan(plan)
-    routing.order_plans(["p2", "p0", "gone"])
-    assert [p.id for p in routing.plans()] == ["p2", "p0", "p1", "p3"]
-    routing.put_plan(Plan("p4", "新的", DIRECT))
-    assert [p.id for p in routing.plans()][-1] == "p4"
-
-
 @pytest.mark.parametrize(
     "plan",
     [

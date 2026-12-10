@@ -13,14 +13,10 @@ import pytest
 from openweir.models.backup import BackupError, Backups, Snapshot
 from openweir.models.backup_auto import AutoBackup, BackupTargets, Changes, Outcome, Target
 from openweir.models.backup_icloud import ICloudProvider
-from openweir.models.backup_providers import (
-    BackupEntry,
-    BackupProvider,
-    DirectoryProvider,
-    MemoryProvider,
-)
+from openweir.models.backup_providers import BackupEntry, BackupProvider
 from openweir.models.profiles import KIND_SUBSCRIPTION, Profile, ProfileList
 from openweir.models.store import ProfileStore
+from tests.support.backups import DirectoryProvider, MemoryProvider
 from tests.support.credentials import MemoryCredentials
 from tests.support.google import FakeGoogle
 from tests.support.icloud import FakeICloud

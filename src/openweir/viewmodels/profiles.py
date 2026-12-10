@@ -1122,14 +1122,6 @@ class ProfilesViewModel(QObject):
         active = self._active()
         return active.name if active else ""
 
-    def _from(self, profile: Profile) -> str:
-        """Where the profile comes from, in short: a provider's site, a subscription's host,
-        a file's name."""
-        if profile.is_provider:
-            summary = self._accounts.get(profile.provider_id or "")
-            return summary.provider.name if summary is not None else self.tr("服务商")
-        return _origin(profile)
-
     def _usage_of(self, profile: Profile) -> Usage | None:
         """Its usage: a provider's subscription's from billing (DESIGN.md "服务商的订阅行")."""
         if not profile.is_provider:

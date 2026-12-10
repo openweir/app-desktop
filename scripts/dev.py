@@ -80,10 +80,6 @@ class DevService:
             self._process.wait()
         self._process = None
 
-    def restart(self) -> None:
-        self.stop()
-        self.start()
-
     def __enter__(self) -> DevService:
         self.start()
         return self

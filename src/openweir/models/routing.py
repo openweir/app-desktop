@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -171,25 +170,6 @@ class RoutingStore:
                 "WHERE id = ? AND deleted_at IS NULL",
                 (now, now, plan_id),
             )
-
-    def order_plans(self, plan_ids: Sequence[str]) -> None:
-        """Put the plans in this order; plans not named follow in the order they had."""
-        with self._database.transaction() as connection:
-            now = self._database.clock()
-            stored = [
-                row[0]
-                for row in connection.execute(
-                    "SELECT id FROM plans WHERE deleted_at IS NULL ORDER BY position, created_at"
-                )
-            ]
-            first = [plan_id for plan_id in plan_ids if plan_id in stored]
-            order = first + [plan_id for plan_id in stored if plan_id not in first]
-            for position, plan_id in enumerate(order):
-                connection.execute(
-                    "UPDATE plans SET position = ?, updated_at = ? "
-                    "WHERE id = ? AND position IS NOT ?",
-                    (position, now, plan_id, position),
-                )
 
 
 def _json(value: Any) -> str:

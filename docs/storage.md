@@ -233,7 +233,7 @@ macOS 上可以和 iCloud 同时开启，各自上传、各自保留快照。实
 - **网络请求**：用标准库 `urllib` 调 token、revoke 端点和 Drive v3 的 files、about 接口，不引入 Google SDK。所有请求
   都在界面进程里、以当前用户身份发出，跟随系统代理设置，和订阅下载一样。请求在常驻的 daemon 工作线程上执行
   （`host/workers.py`），超时 60 秒，进行中的请求不拖住退出。
-- **快照**：每份快照是 appDataFolder 里的一个文件，名字与目录提供方相同（`openweir-backup-<UTC 时间>-<摘要前 12 位>.json`），
+- **快照**：每份快照是 appDataFolder 里的一个文件，名为 `openweir-backup-<UTC 时间>-<摘要前 12 位>.json`，
   以 multipart 上传。`SnapshotInfo`（时间、设备名、版本、配置和方案的份数）放在文件的 `appProperties` 里，列出时只取
   `id`、`name`、`size`、`appProperties`，不下载快照；Drive 每个属性的键和值合计最多 124 字节，设备名过长时按字符
   截断。列出时逐页读取，只认这样命名、属性读得出来的文件。条目的 id 是 Drive 的文件 id；下载用 `alt=media`，删除
@@ -280,7 +280,7 @@ macOS 上可以和 iCloud 同时开启，各自上传、各自保留快照。实
   CloudKit 会抛出结束进程的 Objective-C 异常，所以管理库先读自己进程的 entitlement，没有这个 container 就不创建
   `CKContainer`：状态报 `UNSUPPORTED`，其余调用报 `FAILED`。
 - **Python**（`models/backup_icloud.py` 的 `ICloudProvider`）：经 `ManagerLibrary`（ctypes）调用，调用在常驻的
-  daemon 工作线程上执行（`host/workers.py`），进行中的上传不拖住退出。记录名与目录提供方的文件名相同，只是没有 `.json`；`list()` 只认这样
+  daemon 工作线程上执行（`host/workers.py`），进行中的上传不拖住退出。记录名与 Google Drive 的文件名相同，只是没有 `.json`；`list()` 只认这样
   命名、`info` 读得出来的记录。错误变成 `BackupError`：`not_signed_in`、`backup_missing`、`cloud_full`、
   `cloud_unreachable`、`cloud_failed`。`sign_in()` 只检查系统账户可用，`sign_out()` 什么也不做。打包的 app 里
   （`Contents/Frameworks` 有管理库）才有这个提供方；从源码运行时没有，设置页写「仅签名的安装版可用」。
@@ -293,11 +293,10 @@ macOS 上可以和 iCloud 同时开启，各自上传、各自保留快照。实
   `backup_targets.provider` 的名字。`list()` 返回 `BackupEntry`（`id`、`info`、`size`），按时间从新到旧；`info` 是
   `SnapshotInfo`：时间、设备名、版本和配置、方案的份数，供"从云端恢复"的列表显示。`download` 不认识的 id 报
   `backup_missing`，`delete` 删除已经不在的快照不报错。提供方只在应用自己的空间里存快照（CloudKit 容器、Drive 的
-  appDataFolder、一个目录），所以列出的都是本应用的快照。
-- Google Drive 的实现见第 4 节，CloudKit 的见第 5 节。另有两个不访问云服务的实现：
-  - `MemoryProvider`：快照放在内存里，测试用；可以模拟退出登录和失败；
-  - `DirectoryProvider`：快照存成目录里的文件，`openweir-backup-<UTC 时间>-<摘要前 12 位>.json`，原子写入。只列出
-    这样命名、能读成快照的文件，别的文件不碰；id 只接受这种文件名，到不了目录之外。
+  appDataFolder），所以列出的都是本应用的快照。
+- Google Drive 的实现见第 4 节，CloudKit 的见第 5 节。测试另用两个不访问云服务的实现（`tests/support/backups.py`）：
+  快照放在内存里的 `MemoryProvider`，可以模拟退出登录和失败；快照存成目录里的文件的 `DirectoryProvider`，文件名
+  `openweir-backup-<UTC 时间>-<摘要前 12 位>.json`。
 - 可以同时开启多个备份目标，每个目标各自上传、各自保留快照；macOS 上可以同时用 iCloud 和 Google Drive。
 - 设置页"备份与同步"分组：导出到文件、从文件恢复；macOS 上有 iCloud 一行（开关、上次备份的时间和结果、删除云端
   备份）；构建带 Google OAuth 客户端时有 Google Drive 一行（登录、账户、上次备份的时间和结果、删除云端备份、退出

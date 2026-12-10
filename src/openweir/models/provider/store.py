@@ -74,16 +74,6 @@ class ProviderStore:
             raise ProviderError(PROVIDER_UNKNOWN, f"no provider {provider_id}")
         return _record(row)
 
-    def by_origin(self, origin: str) -> ProviderRecord | None:
-        """The provider at ``origin`` signed in to here, if any: there is one at most (D55)."""
-        with _stored(), self._database.reading() as connection:
-            row = connection.execute(
-                f"SELECT {_COLUMNS} FROM providers WHERE origin = ? AND deleted_at IS NULL "
-                "ORDER BY position, created_at, id LIMIT 1",
-                (origin,),
-            ).fetchone()
-        return None if row is None else _record(row)
-
     def add(self, origin: str, name: str, account: str, user_id: str) -> ProviderRecord:
         """A new provider with an id of its own, after the others. PROVIDER_ACCOUNT_CONFLICT
         while one at ``origin`` is signed in here already: one account per origin (D55), so

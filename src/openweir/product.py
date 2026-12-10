@@ -64,8 +64,6 @@ TUNNEL_BUNDLE_ID = f"{BUNDLE_ID}.tunnel"
 REPOSITORY: str = _DATA["repository"]
 URL_SCHEMES: tuple[str, ...] = tuple(_DATA["urlSchemes"])
 
-SERVICE_NAME: str = _DATA["windows"]["serviceName"]
-UI_EXECUTABLE: str = _DATA["windows"]["uiExecutable"]
 SERVICE_EXECUTABLE: str = _DATA["windows"]["serviceExecutable"]
 PIPE_NAME = rf"\\.\pipe\ProtectedPrefix\Administrators\{PRODUCT_ID}"
 

@@ -398,7 +398,6 @@ def test_providers_in_order(tmp_path: Path) -> None:
     database = ProfileStore(tmp_path, clock=clock).database
     providers = ProviderStore(database)
     assert providers.providers() == ()
-    assert providers.by_origin(ORIGIN) is None
     first = providers.add(ORIGIN, "示例服务商", "user@example.com", "user-1")
     assert first == ProviderRecord(
         first.id, ORIGIN, "示例服务商", "user@example.com", "user-1", 0, 1_000.0, 1_000.0
@@ -409,7 +408,6 @@ def test_providers_in_order(tmp_path: Path) -> None:
     assert second.position == 1
     assert providers.providers() == (first, second)
     assert providers.provider(second.id) == second
-    assert providers.by_origin(ORIGIN) == first
 
     # Moved first: the order follows the positions.
     clock.now = 3_000.0
@@ -457,7 +455,6 @@ def test_signing_out_marks_the_provider_deleted(tmp_path: Path) -> None:
     providers.delete(record.id)
     providers.delete(record.id)  # twice is fine
     assert providers.providers() == ()
-    assert providers.by_origin(ORIGIN) is None
     for call in (lambda: providers.provider(record.id), lambda: providers.update(record)):
         with pytest.raises(ProviderError) as raised:
             call()
