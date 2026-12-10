@@ -15,13 +15,16 @@ import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtQuick import QQuickWindow
+from pytestqt.exceptions import TimeoutError as WaitTimedOut
 from pytestqt.qtbot import QtBot
 
+from openweir.viewmodels.common.async_runner import AsyncRunner
 from openweir.viewmodels.composition import ViewModels
 from scripts.dev import DevService
 from tests.e2e.servers import ProxyNode, WebServer
@@ -122,6 +125,59 @@ class Stream:
             self._socket.close()
 
 
+class StallWatch:
+    """Notices the GUI thread taking a second or more to run what the asyncio thread hands it,
+    and what Python was running on it meanwhile, sampled each second. The pings go the way
+    the results of the ViewModels' work do (AsyncRunner)."""
+
+    STALL_S = 1.0
+
+    def __init__(self, runner: AsyncRunner) -> None:
+        self.stalls: list[str] = []
+        self._runner = runner
+        self._sent: float | None = None  # the ping on its way
+        self._samples: list[str] = []
+        self._main = threading.get_ident()
+        self._stop = threading.Event()
+        threading.Thread(target=self._watch, name="stall-watch", daemon=True).start()
+
+    def _answered(self, sent: float) -> None:
+        away = time.monotonic() - sent
+        if away > self.STALL_S:
+            self.stalls.append(
+                f"--- the GUI thread answered after {away:.1f} s, at "
+                f"{time.strftime('%H:%M:%S')}\n" + "".join(self._samples)
+            )
+        self._samples = []
+        self._sent = None
+
+    def _watch(self) -> None:
+        sampled = 0.0
+        # The runner is shut down before the ViewModels go, which a test may do without stop().
+        while not self._stop.wait(0.2) and not self._runner._stopping:
+            sent = self._sent
+            if sent is None:
+                self._sent = time.monotonic()
+                self._runner._deliver.emit(partial(self._answered, self._sent))
+                continue
+            away = time.monotonic() - sent
+            if away > self.STALL_S and away - sampled >= 1.0 and len(self._samples) < 8:
+                frame = sys._current_frames().get(self._main)
+                stack = "".join(traceback.format_stack(frame)[-14:]) if frame else ""
+                self._samples.append(f"after {away:.1f} s:\n{stack}")
+                sampled = away
+            elif away <= self.STALL_S:
+                sampled = 0.0
+
+    def report(self) -> str:
+        waiting = self._sent
+        now = [] if waiting is None else [f"--- a ping waiting {time.monotonic() - waiting:.1f} s"]
+        return "\n".join([*self.stalls, *now, *self._samples]) or "no stalls of the GUI thread"
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
 class App:
     def __init__(
         self,
@@ -140,13 +196,15 @@ class App:
         self.service = service
         self.network = network
         self.data = data
+        self.stalls = StallWatch(view_models.runner)
 
     # -- waiting and reading -----------------------------------------------------------------
     def until(self, test: Callable[[], object], timeout: int = WAIT_MS) -> None:
         try:
             self.qtbot.waitUntil(lambda: bool(test()), timeout=timeout)
-        except TimeoutError:
+        except WaitTimedOut:
             print(self._where_everything_is(), file=sys.stderr)
+            print(self.stalls.report(), file=sys.stderr)
             raise
 
     def _where_everything_is(self) -> str:
@@ -177,6 +235,16 @@ class App:
     def rows_of(self, view_model: QObject, name: str) -> list[Any]:
         """The rows of another list model property, such as the routing page's rules."""
         return list(self.prop(view_model, name).rows)
+
+    def panel(self, group: str, kinds: tuple[str, ...] = ("node",)) -> list[Any]:
+        """The home's server panel: the rows of ``group``'s members of these kinds."""
+        rows = self.rows_of(self.view_models.proxies, "servers")
+        return [r for r in rows if r.group == group and r.kind in kinds]
+
+    def panel_groups(self) -> list[str]:
+        """The groups the server panel lists."""
+        rows = self.rows_of(self.view_models.proxies, "servers")
+        return [r.label for r in rows if r.kind == "group"]
 
     @property
     def mixed_port(self) -> int:

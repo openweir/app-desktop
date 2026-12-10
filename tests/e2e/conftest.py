@@ -107,7 +107,11 @@ def app(qtbot: QtBot, tmp_path: Path, service: DevService, network: Network) -> 
             (window,) = engine.rootObjects()
             assert isinstance(window, QQuickWindow)
             view_models.start()
-            yield App(qtbot, view_models, window, warnings, service, network, data)
+            app = App(qtbot, view_models, window, warnings, service, network, data)
+            try:
+                yield app
+            finally:
+                app.stalls.stop()
         finally:
             view_models.shutdown()
             for root in engine.rootObjects():

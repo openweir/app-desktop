@@ -94,6 +94,9 @@ testpaths = ["tests"]
 pythonpath = ["."]
 qt_api = "pyside6"
 addopts = "-ra --strict-markers"
+# With CI's faulthandler_timeout, a test that hangs dumps every thread's stack and ends the run,
+# which keeps the job's log; the job's own time limit ends it with none.
+faulthandler_exit_on_timeout = true
 markers = [
     "e2e: runs the UI against the development service; needs OPENWEIR_E2E=1 (tests/e2e)",
 ]

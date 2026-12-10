@@ -221,7 +221,7 @@ jobs:
       - name: Tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run pytest -q
+        run: uv run pytest -q -o faulthandler_timeout=180
       # The ARM64 build's Nuitka plugin against the function it replaces, under the build's
       # Nuitka (the locked build group) and its own copy of pefile, which it installs only on
       # Windows.
