@@ -336,8 +336,10 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
 
 - **字体**：Windows 和 macOS 的 Qt 界面共用 Inter（400、500、600）、JetBrains Mono（400）、
   Noto Sans SC（可变字体，使用 400、500、600）、Noto Sans Symbols 2 和 Noto Color Emoji（COLRv1 + SVG，含旗帜）。
-  Emoji 使用 Google Fonts 的混合字体，保留 SVG 彩色字形供 macOS 26 的 CoreText 绘制；不能换成仅含 COLRv1 的版本，
-  否则字体注册与连字检查可能通过，实际绘制却没有颜色。固定来源和许可证见 `sources.json`。
+  Emoji 使用 Google Fonts 的混合字体（COLRv1 与 SVG 彩色字形）。macOS 27 起 CoreText 画其中的 COLRv1；
+  macOS 26 及更早的 CoreText 只画 SVG，而这份字体把 2664 个 Emoji（含全部旗帜）放在同一个 14 MB 的 SVG 文档里，
+  每换一个字号或字重量一次 Emoji 就整份重新解析，界面线程卡一秒以上（Intel 上数秒），所以那里注销随包 Emoji，
+  改用系统的 Apple Color Emoji。固定来源和许可证见 `sources.json`。
   `fonts.py` 在加载 QML 前注册资源，设置字体族回退与独立的 Emoji 回退；`Fonts.qml` 只解析已注册的字体。
   PySide 未暴露 Qt 的文字体系回退接口，使用 `QFont.insertSubstitutions` 为 Inter 与 JetBrains Mono
   指定 Noto Sans SC、Noto Sans Symbols 2 的有序补充字体；Emoji 使用 `setApplicationEmojiFontFamilies`。

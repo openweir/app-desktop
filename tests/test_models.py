@@ -18,6 +18,12 @@ from tests.support.simulated import GB, MB, SimulatedHost
         (2048, "2.0 KB"),
         (int(38.2 * GB), "38.2 GB"),
         (200 * GB, "200 GB"),
+        # Rounded up to the next unit, not to 1024 of this one.
+        (1024 * 1024 - 1, "1.0 MB"),
+        (1024 * GB - 1, "1.0 TB"),
+        # Rounded up to 100, written as 100 is.
+        (int(99.97 * GB), "100 GB"),
+        (2048 * 1024 * GB, "2048 TB"),
     ],
 )
 def test_size(value: int, text: str) -> None:

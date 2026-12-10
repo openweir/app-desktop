@@ -13,8 +13,9 @@ from urllib.parse import quote
 
 import pytest
 from PySide6.QtCore import QRectF, Qt, QUrl
-from PySide6.QtGui import QAccessible
+from PySide6.QtGui import QAccessible, QGuiApplication, QKeySequence
 from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 
 from openweir.viewmodels import provider_sign_in
@@ -369,3 +370,33 @@ def test_every_step_fits_the_smallest_window(
     fits()
     vm.later()
     assert loaded.warnings == []
+
+
+@pytest.mark.usefixtures("screen_reader")
+def test_the_code_takes_as_many_digits_as_the_provider_sends(
+    qtbot: QtBot, provider: FakeProvider, loaded: Loaded
+) -> None:
+    """The provider says how long its email codes are (docs/accounts.md §7.1, ``otpLength``)."""
+    provider.methods[2]["options"] = {"otpLength": 8}
+    vm = loaded.view_models.provider_sign_in
+    to_sign_in(qtbot, loaded, provider)
+    vm.setMethod("email_code")
+    vm.sendCode(EMAIL)
+    qtbot.waitUntil(lambda: vm.property("codeSent"), timeout=WAIT)
+    (field,) = shown(
+        loaded,
+        lambda i: kind(i) == "AppTextField" and accessible(i).name == "验证码" and i.isVisible(),
+    )
+    field.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    loaded.type(qtbot, "1234567890")
+    assert field.property("text") == "12345678"
+    # Pasted from the email, with the spaces around it.
+    clipboard = QGuiApplication.clipboard()
+    original = clipboard.text()
+    try:
+        field.setProperty("text", "")
+        clipboard.setText(" 87654321\t")
+        QTest.keySequence(loaded.window, QKeySequence(QKeySequence.StandardKey.Paste))
+        assert field.property("text").strip() == "87654321"
+    finally:
+        clipboard.setText(original)

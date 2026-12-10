@@ -27,6 +27,7 @@ from openweir.models.credentials import KeyringCredentials
 from openweir.models.provider import Session
 from openweir.models.store import ProfileStore
 from openweir.viewmodels import account as account_module
+from openweir.viewmodels import profiles as profiles_module
 from openweir.viewmodels.account import AccountRow
 from openweir.viewmodels.composition import ViewModels, compose
 from tests.support.i18n import ui_language
@@ -266,6 +267,17 @@ def test_without_an_account_the_page_is_the_sign_in_steps(qtbot: QtBot, signed_o
     assert find(page, lambda i: i.property("text") in ("取消", "添加服务商")) is None
     assert not prop(view_models.provider_sign_in, "active")
     assert signed_out.warnings == []
+
+
+def test_shown_before_the_accounts_are_read_the_page_syncs_once_they_are(
+    qtbot: QtBot, window: Loaded, provider: FakeProvider
+) -> None:
+    """Opened as the app starts, the page syncs as it would have had they been read
+    (docs/accounts.md §5.3), not only with the subscriptions' first check, seconds later."""
+    view_models = window.view_models
+    view_models.shell.setPage("accounts")
+    assert not prop(view_models.account, "loaded")
+    qtbot.waitUntil(lambda: ready(view_models), timeout=profiles_module.FIRST_CHECK_MS // 2)
 
 
 @pytest.mark.usefixtures("screen_reader")

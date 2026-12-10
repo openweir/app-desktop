@@ -22,7 +22,11 @@ def size(byte_count: int) -> str:
         unit += 1
     if unit == 0:
         return f"{int(value)} B"
-    return f"{value:.1f} {_UNITS[unit]}" if value < 100 else f"{value:.0f} {_UNITS[unit]}"
+    # As written: one decimal below 100, none from there; what rounds to 1024 is the next unit.
+    text = f"{value:.1f}" if round(value, 1) < 100 else f"{value:.0f}"
+    if text == "1024" and unit < len(_UNITS) - 1:
+        return f"1.0 {_UNITS[unit + 1]}"
+    return f"{text} {_UNITS[unit]}"
 
 
 def rate(bytes_per_second: int) -> str:

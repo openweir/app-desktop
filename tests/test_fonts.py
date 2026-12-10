@@ -7,6 +7,7 @@ import json
 import struct
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -35,12 +36,19 @@ from openweir.fonts import (
     DIRECTORY,
     EMOJI_BUNDLED,
     bundled_family,
+    coretext_draws_colrv1,
     paints_in_colour,
     register_fonts,
 )
 from openweir.viewmodels.text_editing import TextEditing
 from tests.support.unicode import CLUSTERS, TEXT
 from tests.support.window import find
+
+EMOJI = (
+    "Apple Color Emoji"
+    if sys.platform == "darwin" and not coretext_draws_colrv1()
+    else "Noto Color Emoji"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +74,7 @@ def test_bundled_assets_match_their_pinned_sources() -> None:
 
 
 def test_emoji_font_has_color_data_for_both_platform_engines() -> None:
-    """Loading and shaping COLRv1 alone can pass while macOS 26 paints no color."""
+    """Loading and shaping COLRv1 alone can pass while an engine that reads SVG paints none."""
     relative = next(path for path, family in BUNDLED if family == "Noto Color Emoji")
     data = (DIRECTORY / relative).read_bytes()
     count = struct.unpack_from(">H", data, 4)[0]
@@ -93,11 +101,11 @@ def shaped(text: str, family: str = "Inter", weight: int = 400) -> QTextLayout:
         ("OpenWeir 123", None),
         ("中文繁體龘", "Noto Sans SC"),
         ("🂡", "Noto Sans Symbols 2"),
-        ("🇯🇵", "Noto Color Emoji"),
-        ("👩🏽‍💻", "Noto Color Emoji"),
-        ("👨‍👩‍👧‍👦", "Noto Color Emoji"),
-        ("✈️", "Noto Color Emoji"),
-        ("1️⃣", "Noto Color Emoji"),
+        ("🇯🇵", EMOJI),
+        ("👩🏽‍💻", EMOJI),
+        ("👨‍👩‍👧‍👦", EMOJI),
+        ("✈️", EMOJI),
+        ("1️⃣", EMOJI),
     ],
 )
 def test_glyphs_use_bundled_fonts(primary: str, text: str, expected: str | None) -> None:
@@ -107,7 +115,7 @@ def test_glyphs_use_bundled_fonts(primary: str, text: str, expected: str | None)
     assert {run.rawFont().familyName() for run in runs} == {expected or primary}
     for run in runs:
         assert 0 not in run.glyphIndexes(), text
-    if expected == "Noto Color Emoji":
+    if expected == EMOJI:
         # Whole sequences become one glyph; a flag must not turn into two letters.
         assert sum(len(run.glyphIndexes()) for run in runs) == 1
 
@@ -122,7 +130,7 @@ def test_chinese_weight_matches_latin_role(weight: int) -> None:
 def test_text_presentation_is_not_forced_to_emoji() -> None:
     runs = shaped("✈︎").glyphRuns()
     assert runs
-    assert all(run.rawFont().familyName() != "Noto Color Emoji" for run in runs)
+    assert all(run.rawFont().familyName() != EMOJI for run in runs)
     assert all(0 not in run.glyphIndexes() for run in runs)
 
 
@@ -138,8 +146,53 @@ def test_emoji_come_from_a_colour_font_qt_paints() -> None:
         assert family == bundled_family("Noto Color Emoji")
         ours = QRawFont(str(DIRECTORY / "noto-color-emoji/NotoColorEmoji-Regular.ttf"), 12)
         assert QRawFont.fromFont(QFont(family)).fontTable("head") == ours.fontTable("head")
+    elif sys.platform == "darwin":
+        assert family == "Apple Color Emoji"
+        assert not coretext_draws_colrv1()
     else:
         assert sys.platform.startswith("linux")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="CoreText")
+def test_coretext_that_draws_svg_glyphs_takes_apple_emoji() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+from PySide6.QtGui import QFontDatabase, QGuiApplication
+from openweir import fonts
+app = QGuiApplication([])
+fonts.coretext_draws_colrv1 = lambda: False
+fonts.register_fonts()
+print(QFontDatabase.applicationEmojiFontFamilies(), app.property(fonts.EMOJI_BUNDLED))
+print('Noto Color Emoji' in QFontDatabase.families())
+""",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=20,
+    )
+    assert result.stdout.split("\n")[:2] == ["['Apple Color Emoji'] False", "False"]
+
+
+@pytest.mark.parametrize("size", [29, 41])
+def test_an_emoji_is_measured_quickly(size: int) -> None:
+    """Drawing text measures every glyph. CoreText on macOS 26 takes the bundled font's colour
+    glyphs from its SVG table, where 2,664 emoji share one 14 MB document that it parses again
+    to measure one of them, holding the GUI thread for seconds on an Intel Mac."""
+    started = time.perf_counter()
+    font = QFont("Inter")
+    font.setPixelSize(size)
+    layout = QTextLayout("🇭🇰", font)
+    layout.beginLayout()
+    layout.createLine()
+    layout.endLayout()
+    for run in layout.glyphRuns():
+        for glyph in run.glyphIndexes():
+            run.rawFont().boundingRect(glyph)
+    assert time.perf_counter() - started < 0.2
 
 
 @pytest.mark.parametrize("text", ["🌈", "🇯🇵", "👩🏽‍💻", "✈️", "1️⃣"])

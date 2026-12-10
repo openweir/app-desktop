@@ -10,7 +10,7 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QOperatingSystemVersion, Qt
 from PySide6.QtGui import (
     QFont,
     QFontDatabase,
@@ -28,9 +28,6 @@ BUNDLED = (
     ("jetbrains-mono/JetBrainsMono-Regular.ttf", "JetBrains Mono"),
     ("noto-sans-sc/NotoSansSC-VF.ttf", "Noto Sans SC"),
     ("noto-sans-symbols-2/NotoSansSymbols2-Regular.ttf", "Noto Sans Symbols 2"),
-    # Keep the upstream hybrid font: macOS 26 needs its SVG color glyphs while
-    # Windows and newer CoreText can use COLRv1. A COLRv1-only font can load and
-    # shape correctly on older CoreText yet paint every emoji in monochrome.
     ("noto-color-emoji/NotoColorEmoji-Regular.ttf", "Noto Color Emoji"),
 )
 _REGISTERED = "_openweir_fonts_registered"
@@ -98,19 +95,26 @@ def bundled_family(family: str) -> str:
 
 
 def colour_emoji_families(bundled_ids: list[int]) -> list[str]:
-    """The families emoji fall back to: the bundled Noto Color Emoji, unless this Qt cannot
-    paint its colour glyphs. Not every Linux build of Qt paints the bundled font's COLRv1
-    glyphs (on the x86_64 CI runner it drew nothing at all), while a system Noto Color Emoji
-    in CBDT bitmaps still draws. Qt's emoji fallback goes by family name alone, so a bundled
-    font it cannot paint is removed again, leaving the name to the system's font. macOS and
-    Windows always paint the bundled font, so only Linux is asked."""
+    """The families emoji fall back to: the bundled Noto Color Emoji, unless this platform
+    cannot draw it well. Qt's emoji fallback goes by family name alone, so a bundled font
+    that is not used is removed again, leaving the name to the system's font.
+
+    CoreText before macOS 27 draws the bundled font from its SVG table, where 2,664 emoji
+    share one 14 MB document that it parses again for every size and weight it measures an
+    emoji at, holding the GUI thread for a second or more each time; there Apple Color Emoji
+    draws them. Not every Linux build of Qt paints the bundled font's COLRv1 glyphs (on the
+    x86_64 CI runner it drew nothing at all), while a system Noto Color Emoji in CBDT bitmaps
+    still draws. Windows always paints the bundled font."""
     if not bundled_ids:
         return []
+    if sys.platform == "darwin" and not coretext_draws_colrv1():
+        _remove(bundled_ids)
+        _log.info("CoreText draws the bundled colour emoji slowly; using Apple Color Emoji")
+        return ["Apple Color Emoji"]
     bundled = bundled_family("Noto Color Emoji")
     if not sys.platform.startswith("linux") or paints_in_colour(bundled):
         return [bundled]
-    for font_id in bundled_ids:
-        QFontDatabase.removeApplicationFont(font_id)
+    _remove(bundled_ids)
     _log.info("Qt cannot paint the bundled colour emoji; using a system colour emoji font")
     candidates = [name for name in QFontDatabase.families() if "emoji" in name.lower()]
     candidates.sort(key=lambda name: not name.startswith("Noto Color Emoji"))
@@ -118,6 +122,17 @@ def colour_emoji_families(bundled_ids: list[int]) -> list[str]:
         if paints_in_colour(family):
             return [family]
     return []
+
+
+def coretext_draws_colrv1() -> bool:
+    """Whether CoreText draws a font's COLRv1 glyphs rather than its SVG ones."""
+    macos27 = QOperatingSystemVersion(QOperatingSystemVersion.OSType.MacOS, 27)
+    return QOperatingSystemVersion.current() >= macos27
+
+
+def _remove(font_ids: list[int]) -> None:
+    for font_id in font_ids:
+        QFontDatabase.removeApplicationFont(font_id)
 
 
 def paints_in_colour(family: str) -> bool:

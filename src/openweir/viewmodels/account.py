@@ -123,6 +123,7 @@ class AccountViewModel(QObject):
         self._names: dict[tuple[str, int], str] = {}  # profile names by provider and remote id
         self._loaded = False  # the accounts were read once
         self._shown = False  # the page shows
+        self._sync_when_read = False  # shown before the accounts were read
         self._reading = False
         self._read_again = False  # asked for while a read was on its way
         self._syncing = False  # sync_all
@@ -193,6 +194,10 @@ class AccountViewModel(QObject):
         }
         self._loaded = True
         self._error = ""
+        if self._sync_when_read:
+            self._sync_when_read = False
+            if self._shown:
+                self._sync_all(max_age=60)
         # What was kept of the accounts that went goes with them.
         present = {s.provider.id for s in summaries}
         for kept in (self._errors, self._renewing, self._renew_errors):
@@ -216,7 +221,9 @@ class AccountViewModel(QObject):
         """The page shows, or another does. Shown, it syncs the accounts not synced in the
         last minute (docs/accounts.md §5.3)."""
         self._shown = shown
-        if shown:
+        if shown and not self._loaded:
+            self._sync_when_read = True
+        elif shown:
             self._sync_all(max_age=60)
 
     @Slot()

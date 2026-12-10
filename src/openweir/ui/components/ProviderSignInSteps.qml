@@ -308,6 +308,10 @@ FocusScope {
                             Layout.fillWidth: true
                             enabled: !steps.busy
                             inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText
+                            // As long as the provider's codes, and the spaces a pasted one brings.
+                            validator: RegularExpressionValidator {
+                                regularExpression: new RegExp(`\\s*\\S{0,${steps.signIn.codeLength}}\\s*`)
+                            }
                             error: steps.signIn.codeError !== ""
                             Accessible.name: qsTr("验证码")
                             Accessible.description: steps.signIn.codeError
