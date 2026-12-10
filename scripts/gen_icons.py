@@ -36,10 +36,11 @@ MARK = (
     "L34.01 84.44Q32.042 84.44 30.566 82.964L16.544 68.942Q14.822 67.22 17.282 67.22L37.946 67.22"
     "Q40.652 67.22 42.866 65.129L60.824 47.171Q62.915 45.08 65.744 45.08Z"
 )
-# The design repository's brand rules (ComponentsMore "品牌标"): the app icon is the mark in
-# brand.onPrimary on a brand.fill rounded square; trays and menu bars take the mark in one colour.
-TILE = "#00B3A4"  # brand.fill
-ON_TILE = "#00201D"  # brand.onPrimary
+# The design repository's brand rules (SpecVisual "图标语义"): the app icon is the white mark on
+# a rounded square in the brand colour, as the web's; trays and menu bars take the mark in one
+# colour.
+TILE = "#365FF5"  # brand
+ON_TILE = "#FFFFFF"  # on-brand
 MONO_LIGHT = "#0E0E0E"  # the one-colour mark on light ground
 MONO_DARK = "#EDEDED"  # and on dark ground
 
