@@ -292,13 +292,14 @@ def compose(
             settings_page.refreshLoginItem()
             backup.refreshCloud()
         connections.setActive(desktop.window_shown and shell.currentPage == "activity")
+        logs.set_shown(desktop.window_shown and shell.currentPage == "activity")
         # The 账号 page syncs the accounts as it shows.
         account.set_shown(shell.currentPage == "accounts")
 
     def window_shown() -> None:
-        # While the window hides, only the tray's status is polled at full rate (ui.md §8).
+        # While the window hides, the tray's status is polled at a slower pace (ui.md §8).
         overview.set_window_shown(desktop.window_shown)
-        logs.set_window_shown(desktop.window_shown)
+        logs.set_shown(desktop.window_shown and shell.currentPage == "activity")
         flags.set_active(desktop.window_shown)
         connections.setActive(desktop.window_shown and shell.currentPage == "activity")
 

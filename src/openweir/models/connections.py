@@ -4,8 +4,7 @@ filter and the sort.
 The core reports byte totals only, so a rate is the change in a connection's totals over
 the last few polls. Averaging over several polls also smooths over a poll that saw the same
 snapshot twice (TunnelHost.poll_connections): the core takes one a second, as often as the
-pages poll, so a poll now and then finds no new one. The overview ranks its busiest
-connections with the same rates."""
+page polls, so a poll now and then finds no new one."""
 
 from __future__ import annotations
 

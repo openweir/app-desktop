@@ -1,5 +1,5 @@
-"""Overview ViewModel: tunnel state, the connection switch, outbound controls, traffic and the
-busiest connections; and the settings page's TUN and system proxy switches."""
+"""Overview ViewModel: tunnel state, the connection switch, outbound controls and traffic; and
+the settings page's TUN and system proxy switches."""
 
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ QML_IMPORT_NAME = "OpenWeir"
 QML_IMPORT_MAJOR_VERSION = 1
 
 REFRESH_MS = 1000
+# While the window hides, the tray shows the state, which changes by itself only now and then
+# (another user, the service, a recovery): it is read this often, and each second while a
+# connection is on its way. The uptime still counts each second.
+HIDDEN_REFRESH_MS = 5000
 GROUPS_EVERY_TICKS = 5
 MODES = (
     {"value": "rule", "label": QT_TRANSLATE_NOOP("OverviewViewModel", "智能")},
@@ -49,6 +53,7 @@ def _normalized(history: tuple[int, ...], scale: float) -> list[float]:
 @QmlUncreatable("OverviewViewModel is created in Python and injected into the view.")  # pyright: ignore[reportCallIssue]
 class OverviewViewModel(QObject):
     changed = Signal()
+    uptimeChanged = Signal()  # with every change, and each second between refreshes
     modeOptionsChanged = Signal()  # the UI language changed; ``changed`` fires every second
     extensionSetupRequested = Signal()
 
@@ -112,6 +117,9 @@ class OverviewViewModel(QObject):
         self._timer = QTimer(self)
         self._timer.setInterval(REFRESH_MS)
         self._timer.timeout.connect(self.refresh)
+        self._uptime_timer = QTimer(self)
+        self._uptime_timer.setInterval(REFRESH_MS)
+        self._uptime_timer.timeout.connect(self.uptimeChanged)
         # Updated in place each second, so the overview keeps its rows and a screen reader
         # its place among them.
 
@@ -129,6 +137,7 @@ class OverviewViewModel(QObject):
     def stop(self) -> None:
         self._login_pending = False
         self._timer.stop()
+        self._uptime_timer.stop()
 
     def set_window_shown(self, shown: bool) -> None:
         """While the window hides, refresh only the status, for the tray and the connection
@@ -137,6 +146,7 @@ class OverviewViewModel(QObject):
         if shown == self._window_shown:
             return
         self._window_shown = shown
+        self._pace()
         if shown and self._timer.isActive():
             self._ticks = 0  # with the groups
             if self._refreshing:
@@ -237,8 +247,23 @@ class OverviewViewModel(QObject):
             self._settling = self._busy = self._taking_over = False
             self._pending = ""
         self.changed.emit()
+        self.uptimeChanged.emit()
+        self._pace()
         if self._refresh_again:
             self.refresh()
+
+    def _pace(self) -> None:
+        """Refresh each second while the window shows, a connection is on its way or the
+        login's connection waits; otherwise every HIDDEN_REFRESH_MS, counting the uptime."""
+        quick = self._window_shown or self._busy or self._changing() != "" or self._login_pending
+        interval = REFRESH_MS if quick else HIDDEN_REFRESH_MS
+        if self._timer.isActive() and self._timer.interval() != interval:
+            self._timer.setInterval(interval)
+        count = not quick and self._connected() and self._timer.isActive()
+        if count and not self._uptime_timer.isActive():
+            self._uptime_timer.start()
+        elif not count:
+            self._uptime_timer.stop()
 
     def _act(
         self,
@@ -257,6 +282,7 @@ class OverviewViewModel(QObject):
         self._settling = False
         self._pending = pending
         self._error = self._switch_error = self._connection_error = ""
+        self._pace()
         self.changed.emit()
 
         def acted(_: object) -> None:
@@ -713,7 +739,7 @@ class OverviewViewModel(QObject):
             return self.tr("正在连接 {place}").format(place=place) if place else ""
         return self._connection_detail() or self._status_detail()
 
-    @Property(str, notify=changed)
+    @Property(str, notify=uptimeChanged)
     def uptime(self) -> str:
         if not self._connected() or self._snapshot is None:
             return ""

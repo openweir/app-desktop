@@ -23,8 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlsplit
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, Signal
-from PySide6.QtGui import QFileOpenEvent
+from PySide6.QtCore import QObject, QUrl, Signal
 
 from openweir.models.profiles import ProfileError
 from openweir.models.provider.api import origin as provider_origin
@@ -107,24 +106,24 @@ def from_arguments(arguments: Sequence[str]) -> str | None:
 
 
 class LinkReceiver(QObject):
-    """Takes links from the system (QFileOpenEvent) and from wherever else they arrive, and
-    hands them on once the UI is ready: a link that opened the app comes before its window."""
+    """Takes links from the system (``opened``, the application's QFileOpenEvent) and from
+    wherever else they arrive, and hands them on once the UI is ready: a link that opened the
+    app comes before its window."""
 
     received = Signal(str)
 
-    def __init__(self, app: QCoreApplication, parent: QObject | None = None) -> None:
+    def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._pending: list[str] = []
         self._ready = False
-        app.installEventFilter(self)
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt's name
-        if event.type() == QEvent.Type.FileOpen and isinstance(event, QFileOpenEvent):
-            link = bytes(event.url().toEncoded().data()).decode("utf-8", "replace")
-            if is_link(link):
-                self.deliver(link)
-                return True
-        return super().eventFilter(watched, event)
+    def opened(self, url: QUrl) -> bool:
+        """The system opened ``url`` with the app; whether it is a link, which it then takes."""
+        link = bytes(url.toEncoded().data()).decode("utf-8", "replace")
+        if not is_link(link):
+            return False
+        self.deliver(link)
+        return True
 
     def deliver(self, link: str) -> None:
         if self._ready:

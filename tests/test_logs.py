@@ -182,7 +182,7 @@ def test_logs_keep_arriving_slower_while_the_window_hides(
     host, logs = scripted
     logs.start()
     qtbot.waitUntil(lambda: len(host.levels) > 0)
-    logs.set_window_shown(False)
+    logs.set_shown(False)
     assert logs._timer.interval() == HIDDEN_POLL_MS < 30_000
     assert logs._timer.isActive()
     qtbot.waitUntil(lambda: not logs._polling)
@@ -190,7 +190,7 @@ def test_logs_keep_arriving_slower_while_the_window_hides(
     host.queued = [entry("info", "while hidden")]
     qtbot.wait(700)
     assert len(host.levels) == polls
-    logs.set_window_shown(True)
+    logs.set_shown(True)
     assert logs._timer.interval() == POLL_MS
     qtbot.waitUntil(lambda: prop(logs, "count") == 1)
 

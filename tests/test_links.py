@@ -12,10 +12,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QFileOpenEvent
 from pytestqt.qtbot import QtBot
 
+from openweir.app import Application
 from openweir.desktop.instance import ACTIVATE, SingleInstance, message
 from openweir.desktop.links import (
     SCHEMES,
@@ -202,43 +203,50 @@ def test_a_second_ui_hands_over_its_link(qtbot: QtBot, tmp_path: Path) -> None:
 
 
 def test_the_system_opens_a_link(qtbot: QtBot) -> None:
-    app = QCoreApplication.instance()
-    assert app is not None
-    receiver = LinkReceiver(app)
+    receiver = LinkReceiver()
     seen: list[str] = []
     receiver.received.connect(seen.append)
     link = f"openweir://install-config?url={ENCODED}"
     # Before the UI is ready the link waits, as on a launch that a link started.
-    QCoreApplication.sendEvent(app, QFileOpenEvent(QUrl(link)))
-    QCoreApplication.sendEvent(app, QFileOpenEvent(QUrl.fromLocalFile("/tmp/a.yaml")))
+    assert receiver.opened(QUrl(link))
+    assert not receiver.opened(QUrl.fromLocalFile("/tmp/a.yaml"))
     assert seen == []
     receiver.ready()
     assert len(seen) == 1
     assert parse(seen[0]) == InstallLink(SUBSCRIPTION, "")
     receiver.deliver("clash://install-config?url=x")
     assert seen[1] == "clash://install-config?url=x"
-    app.removeEventFilter(receiver)
+
+
+def test_the_application_hands_the_system_s_file_opens_to_the_links() -> None:
+    """macOS sends an install link as an Apple Event, which Qt gives the application object as
+    a QFileOpenEvent; no filter of every other object's events is needed for it."""
+
+    class App:
+        links = LinkReceiver()
+
+    seen: list[str] = []
+    App.links.received.connect(seen.append)
+    App.links.ready()
+    link = f"openweir://install-config?url={ENCODED}"
+    assert Application.event(App(), QFileOpenEvent(QUrl(link)))  # type: ignore[arg-type]
+    assert seen == [link]
 
 
 @pytest.mark.parametrize("scheme", ["mihomo", "clashmeta"])
 def test_the_system_opens_the_other_clients_links(qtbot: QtBot, scheme: str) -> None:
     # macOS: on a launch that the link started, and to the UI already running.
-    app = QCoreApplication.instance()
-    assert app is not None
-    receiver = LinkReceiver(app)
+    receiver = LinkReceiver()
     seen: list[str] = []
     receiver.received.connect(seen.append)
     link = f"{scheme}://install-config?url={ENCODED}&name=Mine"
-    QCoreApplication.sendEvent(app, QFileOpenEvent(QUrl(link)))
+    assert receiver.opened(QUrl(link))
     assert seen == []
     receiver.ready()
-    QCoreApplication.sendEvent(
-        app, QFileOpenEvent(QUrl(f"{scheme.upper()}://install-config?url=x"))
-    )
+    assert receiver.opened(QUrl(f"{scheme.upper()}://install-config?url=x"))
     assert len(seen) == 2
     assert parse(seen[0]) == InstallLink(SUBSCRIPTION, "Mine")
     assert seen[1].lower() == f"{scheme}://install-config?url=x"
-    app.removeEventFilter(receiver)
 
 
 @pytest.fixture

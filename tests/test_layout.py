@@ -126,7 +126,7 @@ def runs_past(root: QQuickItem) -> list[str]:
     found = []
     layouts = find_all(root, lambda i: kind(i) in LAYOUTS)
     # A layout places its items when the window next polishes it, before it draws. Values
-    # that change every second (the overview's busiest connections) can be newer than that,
+    # that change every second (the traffic, the uptime) can be newer than that,
     # so lay them out as the next frame will, the outer layouts first.
     for layout in layouts:
         layout.ensurePolished()

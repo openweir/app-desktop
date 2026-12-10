@@ -94,10 +94,10 @@ def test_nested_groups_resolve_to_the_final_proxy() -> None:
     assert resolve(groups, "全球直连") == Proxy("DIRECT", "Direct", None)
 
 
-def test_session_tracks_history_and_connection_rates() -> None:
+def test_session_tracks_the_traffic_history() -> None:
     now = [1000.0]
     host = SimulatedHost(clock=lambda: now[0])
-    session = TunnelSession(host, clock=lambda: now[0])
+    session = TunnelSession(host)
 
     async def scenario() -> None:
         first = await session.refresh(include_groups=True)
@@ -107,23 +107,20 @@ def test_session_tracks_history_and_connection_rates() -> None:
         now[0] += 1
         second = await session.refresh()
         assert second.groups is None
-        rates = [r.download_bytes_per_second for r in second.recent]
-        assert rates == sorted(rates, reverse=True)
-        assert second.recent[0].host == "www.youtube.com"
-        assert second.recent[0].route == "视频服务 · 香港 01"
+        assert second.down_history[-1] == second.latest.down_bytes_per_second  # type: ignore[union-attr]
 
         await host.stop()
         stopped = await session.refresh()
         assert stopped.latest is None
-        assert stopped.recent == ()
         assert stopped.down_history[-1] == 0
 
     asyncio.run(scenario())
 
 
 def test_session_reads_only_the_status_while_the_window_hides() -> None:
-    """The tray needs the status only. The traffic history starts over, so that the chart
-    does not show the seconds before the window hid as the latest."""
+    """Shown, the home needs the status and the traffic, not the connections; the tray needs
+    the status only. The traffic history starts over, so that the chart does not show the
+    seconds before the window hid as the latest."""
     calls: list[str] = []
     samples = [TrafficSample(1, 2, 3, 4)]
 
@@ -148,6 +145,7 @@ def test_session_reads_only_the_status_while_the_window_hides() -> None:
 
     async def scenario() -> None:
         shown = await session.refresh()
+        assert calls == ["get_status", "poll_traffic"]
         assert shown.latest == samples[0]
         assert shown.down_history[-1] == 2
         calls.clear()
@@ -156,47 +154,7 @@ def test_session_reads_only_the_status_while_the_window_hides() -> None:
         assert hidden.status.state == "running"
         assert hidden.latest is None
         assert hidden.down_history == hidden.up_history == (0,) * HISTORY_LENGTH
-        assert hidden.recent == ()
         again = await session.refresh()
         assert again.down_history == (0,) * (HISTORY_LENGTH - 1) + (2,)
 
     asyncio.run(scenario())
-
-
-def test_session_ranks_by_rates_over_several_polls() -> None:
-    """The core takes a snapshot a second, as often as the overview polls, so a poll may find
-    the last one again; the busiest connection keeps its rate meanwhile. A connection to an
-    IP shows its destination."""
-    now = [100.0]
-    snapshots: list[list[Connection]] = []
-
-    class Host:
-        async def get_status(self) -> HostStatus:
-            return HostStatus("running", "rule", 1, 0, 1, False, False)
-
-        async def poll_traffic(self) -> list[TrafficSample]:
-            return []
-
-        async def poll_connections(self) -> list[Connection]:
-            return snapshots.pop(0)
-
-        async def list_groups(self) -> list[ProxyGroup]:
-            return []
-
-    session = TunnelSession(Host(), clock=lambda: now[0])  # pyright: ignore[reportArgumentType]
-
-    async def poll(download: int) -> tuple[str, int]:
-        stream = Connection(
-            "a", "", "tcp", "MATCH", ("DIRECT",), "", 0, download, 1000, "", "10.0.0.2:8080"
-        )
-        snapshots.append([stream])
-        (busiest,) = (await session.refresh()).recent
-        now[0] += 1
-        return busiest.host, busiest.download_bytes_per_second
-
-    async def scenario() -> list[tuple[str, int]]:
-        return [await poll(d) for d in (0, 1000, 1000, 3000)]
-
-    hosts, rates = zip(*asyncio.run(scenario()), strict=True)
-    assert set(hosts) == {"10.0.0.2:8080"}
-    assert rates == (0, 1000, 500, 1000)

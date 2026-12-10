@@ -14,6 +14,7 @@ from openweir.host.service import ServiceHost
 from openweir.host.transport import Streams
 from openweir.models.profiles import ProfileError
 from openweir.models.store import ProfileStore
+from openweir.viewmodels import overview as overview_module
 from openweir.viewmodels.common.async_runner import AsyncRunner
 from openweir.viewmodels.composition import ViewModels, compose
 from openweir.viewmodels.logs import HIDDEN_POLL_MS, POLL_MS
@@ -635,3 +636,43 @@ def test_a_failed_update_is_a_warning_of_its_own(qtbot: QtBot, view_models: View
     qtbot.waitUntil(lambda: rows(profiles)[0].warning == "更新失败")
     assert rows(profiles)[0].updated == "更新失败"
     assert rows(profiles)[1].warning == ""
+
+
+def test_hidden_the_status_is_read_less_often_but_the_uptime_still_counts(
+    qtbot: QtBot, view_models: ViewModels
+) -> None:
+    """The tray shows the state, which changes by itself only now and then; a connection on
+    its way is followed each second, and the uptime counts each second meanwhile."""
+    overview = view_models.overview
+    qtbot.waitUntil(lambda: prop(overview, "connected"))
+    timer = overview._timer
+    assert timer.interval() == overview_module.REFRESH_MS
+    overview.set_window_shown(False)
+    qtbot.waitUntil(lambda: timer.interval() == overview_module.HIDDEN_REFRESH_MS)
+    assert timer.isActive()
+    with qtbot.waitSignal(overview.uptimeChanged, timeout=1500):
+        pass
+
+    # Disconnecting from the tray: each second until it settles.
+    overview.toggleConnection()
+    assert timer.interval() == overview_module.REFRESH_MS
+    qtbot.waitUntil(lambda: not prop(overview, "connected") and not prop(overview, "busy"))
+    qtbot.waitUntil(lambda: timer.interval() == overview_module.HIDDEN_REFRESH_MS)
+    assert not overview._uptime_timer.isActive()  # nothing to count while disconnected
+
+    overview.set_window_shown(True)
+    assert timer.interval() == overview_module.REFRESH_MS
+
+
+def test_the_logs_are_read_at_full_rate_only_while_the_activity_page_shows(
+    qtbot: QtBot, view_models: ViewModels
+) -> None:
+    """Only the activity page shows them; elsewhere they are read often enough that the core
+    keeps the lines meanwhile, and at once when the page shows."""
+    logs, shell = view_models.logs, view_models.shell
+    assert prop(shell, "currentPage") == "home"
+    assert logs._timer.interval() == HIDDEN_POLL_MS
+    shell.setPage("activity")
+    assert logs._timer.interval() == POLL_MS
+    shell.setPage("routing")
+    assert logs._timer.interval() == HIDDEN_POLL_MS

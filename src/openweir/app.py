@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QCoreApplication, QEvent, QSocketNotifier, Qt, QUrl
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QFileOpenEvent, QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
@@ -88,6 +88,9 @@ class Application(QGuiApplication):
     def __init__(self, argv: list[str]) -> None:
         super().__init__(argv)
         self.user_quit: Callable[[], None] | None = None
+        # macOS sends install links as Apple Events, which Qt hands the application as file
+        # opens; they can come before the window does.
+        self.links = LinkReceiver(self)
         self._wakeup: tuple[socket.socket, socket.socket, QSocketNotifier] | None = None
 
     def event(self, event: QEvent) -> bool:
@@ -96,6 +99,8 @@ class Application(QGuiApplication):
                 self.user_quit()
             else:
                 self.exit(0)
+            return True
+        if isinstance(event, QFileOpenEvent) and self.links.opened(event.url()):
             return True
         return super().event(event)
 
@@ -280,8 +285,7 @@ def main(
     )
     # Closing the window hides it in the tray or quits OpenWeir (DesktopViewModel).
     app.setQuitOnLastWindowClosed(False)
-    # macOS sends install links as Apple Events, which can come before the window does.
-    receiver = LinkReceiver(app)
+    receiver = app.links
     link = from_arguments(sys.argv[1:])
     instance = SingleInstance(directory)
     if not instance.claim(link):

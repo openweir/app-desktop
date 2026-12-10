@@ -279,6 +279,7 @@ ScrollView {
                 routing: page.routing
                 opener: dialogOpener
                 emptyFocus: addButton
+                viewport: page.contentItem as Flickable
             }
 
             GroupsSection {
