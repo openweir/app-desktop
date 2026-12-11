@@ -308,12 +308,19 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   | --- | --- |
   | `mode`（属性，`modeChanged`） | `"system"`、`"light"` 或 `"dark"` |
   | `dark`（属性，`darkChanged`） | 界面实际使用的外观，只读 |
+  | `reducedTransparency`（属性，`reducedTransparencyChanged`） | 系统是否要求降低透明度，只读 |
   | `setMode(mode)`（槽） | 改变 `mode`；其他值抛出 `ValueError` |
 
   `system` 模式下 `dark` 跟随 `QGuiApplication.styleHints().colorScheme()`，并监听 `colorSchemeChanged`，系统在
   运行中切换外观时立即更新；系统没有报告配色方案时（如 offscreen 平台）按浅色处理。固定为浅色或深色时，
   `Appearance` 同时调用 `QStyleHints.setColorScheme()` 让原生标题栏一致；回到 `system` 时调用
   `unsetColorScheme()`。这只影响本应用，不改系统设置。
+
+  Qt 没有降低透明度的提示，`reducedTransparency` 由 `desktop/transparency.py` 读取：macOS 是「降低透明度」
+  （经 Objective-C 运行时问 `NSWorkspace` 的 `accessibilityDisplayShouldReduceTransparency`），Windows 是
+  「透明效果」关闭（`HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` 的
+  `EnableTransparency` 为 0）；Linux 桌面没有这项设置，offscreen 等其他平台不读。系统不通知变化，所以
+  OpenWeir 每次成为活动应用时重读，用户从系统设置回来就生效。
 - **注入**：`viewmodels/composition.compose(…, appearance=…)` 创建或接收外观对象，放进 `ViewModels.appearance`，
   作为 Main.qml 的必需属性 `appearance` 注入；Main.qml 用 `Binding` 把它交给 `Theme.appearance`。
   设置页只改设置项 `appearance`（第 8 节）；`compose()` 订阅设置存储，值变化时调用外观对象的 `setMode()`，
@@ -371,7 +378,7 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   连接起长名称；测试模块把 `long_names` 夹具改为 `True` 就用同样的样本。`tests/test_layout.py` 用它在
   960 × 640 的窗口和 Windows 的标题带下检查各页：只有名称让出宽度，表格列与表头对齐，没有内容超出所在的行。
 - **测试**：`tests/test_qml.py` 检查 Theme.qml 与 DESIGN.md 一致、两组颜色角色相同，并按 DESIGN.md 的用法
-  核对两种外观的对比度；`tests/test_appearance.py` 用 `tests/support/appearance.py` 模拟系统切换外观；
+  核对两种外观的对比度；`tests/test_appearance.py` 用 `tests/support/appearance.py` 模拟系统切换外观和降低透明度；
   `tests/test_app.py` 在浅色和深色下加载界面，并检查系统切换后窗口立即重绘。
   字体与编码专项可运行 `uv run pytest -q tests/test_fonts.py tests/test_text.py tests/test_logs.py tests/test_licenses.py`：
   检查实际字形所属字体、中文 400/500/600、Emoji 连字与彩色绘制、完整字素省略和删除、撤销/重做、只读/输入法组合、

@@ -18,7 +18,7 @@ from openweir.models import credentials
 from openweir.models.store import ProfileStore
 from openweir.viewmodels.appearance import Appearance
 from openweir.viewmodels.composition import compose
-from tests.support.appearance import SystemColorScheme
+from tests.support.appearance import SystemColorScheme, SystemTransparency
 from tests.support.credentials import MemoryKeyring, refuse_system_keyring
 from tests.support.i18n import ui_language
 from tests.support.releases import offline_updater
@@ -68,9 +68,17 @@ def system() -> SystemColorScheme:
 
 
 @pytest.fixture
-def appearance(request: pytest.FixtureRequest, system: SystemColorScheme) -> Appearance:
+def transparency() -> SystemTransparency:
+    """The system's reduce-transparency setting, off unless a test switches it."""
+    return SystemTransparency()
+
+
+@pytest.fixture
+def appearance(
+    request: pytest.FixtureRequest, system: SystemColorScheme, transparency: SystemTransparency
+) -> Appearance:
     """Following the system, or the mode given by indirect parametrization."""
-    return Appearance(getattr(request, "param", "system"), hints=system)
+    return Appearance(getattr(request, "param", "system"), hints=system, transparency=transparency)
 
 
 @pytest.fixture

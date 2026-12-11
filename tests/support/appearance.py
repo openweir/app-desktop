@@ -1,10 +1,12 @@
-"""A stand-in for QStyleHints' color scheme, so tests can switch the system's appearance."""
+"""Stand-ins for QStyleHints' color scheme and the system's reduce-transparency setting, so tests
+can switch the system's appearance."""
 
 from __future__ import annotations
 
 from typing import ClassVar
 
 from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QGuiApplication
 
 
 class SystemColorScheme(QObject):
@@ -39,3 +41,21 @@ class SystemColorScheme(QObject):
     def _notify(self, before: Qt.ColorScheme) -> None:
         if self.colorScheme() != before:
             self.colorSchemeChanged.emit(self.colorScheme())
+
+
+class SystemTransparency:
+    """The system's reduce-transparency setting, read as Appearance reads it."""
+
+    def __init__(self, reduced: bool = False) -> None:
+        self.reduced = reduced
+
+    def __call__(self) -> bool:
+        return self.reduced
+
+    def switch(self, reduced: bool) -> None:
+        """The user changes it in the system's settings and comes back to OpenWeir."""
+        self.reduced = reduced
+        app = QGuiApplication.instance()
+        assert isinstance(app, QGuiApplication)
+        app.applicationStateChanged.emit(Qt.ApplicationState.ApplicationInactive)
+        app.applicationStateChanged.emit(Qt.ApplicationState.ApplicationActive)

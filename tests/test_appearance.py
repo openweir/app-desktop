@@ -1,14 +1,20 @@
+import ctypes
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtGui import QGuiApplication
 from pytestqt.qtbot import QtBot
 
+from openweir.desktop import transparency as system_transparency
+from openweir.desktop.transparency import reduced_transparency
 from openweir.models.settings import DatabaseSettingsStore
 from openweir.models.store import ProfileStore
 from openweir.viewmodels.appearance import APPEARANCE_ENV, Appearance, resolve_mode
 from openweir.viewmodels.composition import compose
-from tests.support.appearance import SystemColorScheme
+from tests.support.appearance import SystemColorScheme, SystemTransparency
 from tests.support.simulated import SimulatedFetcher, SimulatedHost
 
 LIGHT, DARK = Qt.ColorScheme.Light, Qt.ColorScheme.Dark
@@ -95,3 +101,41 @@ def test_the_stored_appearance_drives_the_theme(qapp: QCoreApplication, tmp_path
     settings.update(appearance="system")  # any other writer, such as a restored backup
     assert appearance.property("mode") == "system"
     view_models.retranslate()  # every ViewModel re-reads its text, the new pages included
+
+
+def test_reduced_transparency_is_read_again_as_openweir_becomes_active(
+    qapp: QCoreApplication, qtbot: QtBot
+) -> None:
+    """The system tells of no change: the user turns the setting on in the system's settings,
+    then comes back to OpenWeir."""
+    transparency = SystemTransparency()
+    appearance = Appearance(hints=SystemColorScheme(), transparency=transparency)
+    assert not appearance.property("reducedTransparency")
+    transparency.reduced = True
+    assert not appearance.property("reducedTransparency")
+    with qtbot.waitSignal(appearance.reducedTransparencyChanged):
+        transparency.switch(True)
+    assert appearance.property("reducedTransparency")
+    with qtbot.assertNotEmitted(appearance.reducedTransparencyChanged):
+        transparency.switch(True)
+    with qtbot.waitSignal(appearance.reducedTransparencyChanged):
+        transparency.switch(False)
+    assert not appearance.property("reducedTransparency")
+
+
+def test_the_offscreen_platform_reads_no_transparency_setting(qapp: QCoreApplication) -> None:
+    assert QGuiApplication.platformName() == "offscreen"
+    assert reduced_transparency() is False
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own setting")
+def test_macos_reads_reduce_transparency_as_its_settings_store_it(qapp: QCoreApplication) -> None:
+    """NSWorkspace answers once AppKit is loaded, as Qt's cocoa platform loads it."""
+    ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+    stored = subprocess.run(
+        ["defaults", "read", "com.apple.universalaccess", "reduceTransparency"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert system_transparency._mac() is (stored.stdout.strip() == "1")
