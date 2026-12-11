@@ -759,7 +759,7 @@ def test_export_diagnostics(qtbot: QtBot, tmp_path: Path) -> None:
     assert info["language"] == "zh"
     assert info["exported_at"] == datetime.fromtimestamp(NOW, UTC).isoformat(timespec="seconds")
     host = json.loads(files["host.json"])
-    assert host["info"]["core_version"] == CORE_VERSION  # the screens show only openweir-v1.0.1
+    assert host["info"]["core_version"] == CORE_VERSION  # the screens show only openweir-v1.0.2
     assert host["status"]["state"] == "running"
     assert files["mihomo.log"].startswith(diagnostics.LOG_NOTE)
     assert "www.example.com" not in files["mihomo.log"]  # info lines stay out

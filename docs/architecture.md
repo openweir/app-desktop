@@ -245,6 +245,10 @@ mihomo 提供的可选标签有 `with_gvisor`、`with_low_memory`、`no_tailscal
   对应的检查（`StackOptions.IncludeAllNetworks`），但 mihomo 不传这个选项，所以由准入流水线在 fd 模式下把这两种栈
   换成 gVisor（3.1 节）。`includeAllNetworks` 默认关闭，用户可以在设置页打开（D19，ui.md §8），下次连接时生效；
   设置页同时把这两种栈置灰，已选的改成 `gvisor`。CI 的 fd 模式测试对这两种栈再各跑一次打开它的情形。
+- 没开 `includeAllNetworks` 时，macOS 上的 `system` 和 `mixed` 栈靠 mihomo 增强版的一处修复：NE 扩展自己的 socket
+  不进隧道，system 栈的 TCP 转发监听要绑定到 utun，回给 TUN 的包才不会从别的网卡出去。上游在 fd 模式下去掉了这个
+  绑定（`listener/sing_tun/server.go` 的 `forwarderBindInterface`），增强版只在 Darwin 的 fd 模式下恢复它，与 sing-box
+  一致；跟进上游时保留这个提交。CI 的 TUN 测试在 Linux 上跑，覆盖不到它，要在测试 Mac 上验收。
 - 系统扩展的可执行文件（Release，`with_gvisor,with_naive`）由 Xcode 在签名前做 `strip -x`（`STRIP_STYLE: non-global`），
   最终体积包含下文静态链接的 Cronet 原生库。
 - TUN 自动化在 Linux 网络命名空间中运行（第 11 节）；平台验收按 [维护清单](maintenance.md) 执行。

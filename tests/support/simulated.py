@@ -102,7 +102,7 @@ MB = 1024**2
 PROVIDER_USER = "user-1"  # the fake provider's sample user, whose email is PROVIDER_EMAIL
 
 # What the core reports: mihomo pinned to a commit by go.mod replace (D38) has a pseudo-version.
-CORE_VERSION = "openweir-v1.0.1+v1.19.34-0.20261122175947-8d0770267d54"
+CORE_VERSION = "openweir-v1.0.2+v1.19.34-0.20261211105527-51372aa1272c"
 
 NODES: dict[str, tuple[str, int]] = {  # a delay of 0 is a failed test
     "香港 01": ("VLESS", 68),

@@ -379,7 +379,7 @@ def test_settings_page_loads_without_qml_warnings(
 ) -> None:
     settings = loaded.view_models.settings
     page = show_settings(loaded)
-    qtbot.waitUntil(lambda: settings.property("coreVersion") == "openweir-v1.0.1")
+    qtbot.waitUntil(lambda: settings.property("coreVersion") == "openweir-v1.0.2")
     for tab in SETTINGS_TABS:
         page.setProperty("tab", tab)
         qtbot.wait(50)
@@ -387,7 +387,7 @@ def test_settings_page_loads_without_qml_warnings(
         assert labels[tab] in shown
         assert {labels[other] for other in SETTINGS_TABS if other != tab}.isdisjoint(shown)
         if tab == "general":
-            assert {"GPL-3.0-only", "openweir-v1.0.1"} <= shown
+            assert {"GPL-3.0-only", "openweir-v1.0.2"} <= shown
     assert loaded.warnings == []
 
 

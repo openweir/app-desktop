@@ -83,7 +83,7 @@ github.com/dlclark/regexp2 v1.12.0 -- MIT -- https://github.com/dlclark/regexp2 
 github.com/dunglas/httpsfv v1.0.2 -- BSD-3-Clause -- https://github.com/dunglas/httpsfv [46]
 github.com/easytier/easytier/easytier-go v0.0.0-20261111015056-2abb1676b475 -- LGPL-3.0-only -- https://github.com/easytier/easytier [18]
 github.com/ebitengine/purego v0.10.0 -- Apache-2.0 -- https://github.com/ebitengine/purego [47]
-github.com/enfein/mieru/v3 v3.39.0 -- GPL-3.0-only -- https://github.com/enfein/mieru [48]
+github.com/enfein/mieru/v3 v3.40.0 -- GPL-3.0-only -- https://github.com/enfein/mieru [48]
 github.com/ericlagergren/aegis v0.0.0-20250325060835-cd0defd64358 -- BSD-2-Clause -- https://github.com/ericlagergren/aegis [49]
 github.com/ericlagergren/polyval v0.0.0-20220411101811-e25bc10ba391 -- BSD-2-Clause -- https://github.com/ericlagergren/polyval [50]
 github.com/ericlagergren/siv v0.0.0-20220507050439-0b757b3aa5f1 -- BSD-3-Clause -- https://github.com/ericlagergren/siv [51]
@@ -168,7 +168,7 @@ github.com/oasisprotocol/deoxysii v0.0.0-20220228165953-2091330c22b7 -- MIT -- h
 github.com/openacid/low v0.1.21 -- MIT -- https://github.com/openacid/low [106]
 github.com/openweir/cronet-go v0.0.0-20261120115440-78366bd1e919 -- GPL-3.0-or-later -- https://github.com/openweir/cronet-go [83]
 github.com/openweir/cronet-go/all v0.0.0-20261120115440-78366bd1e919 -- GPL-3.0-or-later -- https://github.com/openweir/cronet-go [83]
-github.com/openweir/mihomo v1.19.34-0.20261122175947-8d0770267d54 -- GPL-3.0-only -- https://github.com/openweir/mihomo [48]
+github.com/openweir/mihomo v1.19.34-0.20261211105527-51372aa1272c -- GPL-3.0-only -- https://github.com/openweir/mihomo [48]
 github.com/openweir/subconv v0.5.0 -- GPL-3.0-only -- https://github.com/openweir/subconv [48]
 github.com/oschwald/maxminddb-golang v1.12.0 -- ISC -- https://github.com/oschwald/maxminddb-golang [107]
 github.com/pierrec/lz4/v4 v4.1.27 -- BSD-3-Clause -- https://github.com/pierrec/lz4 [108]
@@ -4229,7 +4229,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
----- [48] used by: github.com/enfein/mieru/v3 v3.39.0, github.com/metacubex/randv2 v0.2.0, github.com/metacubex/sing-wireguard v0.0.0-20261002050126-e5fa1a607406, github.com/openweir/mihomo v1.19.34-0.20261122175947-8d0770267d54, github.com/openweir/subconv v0.5.0, github.com/sina-ghaderi/poly1305 v0.0.0-20220724002748-c5926b03988b, github.com/sina-ghaderi/rabaead v0.0.0-20220730151906-ab6e06b96e8c
+---- [48] used by: github.com/enfein/mieru/v3 v3.40.0, github.com/metacubex/randv2 v0.2.0, github.com/metacubex/sing-wireguard v0.0.0-20261002050126-e5fa1a607406, github.com/openweir/mihomo v1.19.34-0.20261211105527-51372aa1272c, github.com/openweir/subconv v0.5.0, github.com/sina-ghaderi/poly1305 v0.0.0-20220724002748-c5926b03988b, github.com/sina-ghaderi/rabaead v0.0.0-20220730151906-ab6e06b96e8c
 
 GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007

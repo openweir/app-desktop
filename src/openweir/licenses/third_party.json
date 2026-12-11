@@ -547,7 +547,7 @@
     },
     {
       "name": "github.com/enfein/mieru/v3",
-      "version": "v3.39.0",
+      "version": "v3.40.0",
       "license": "GPL-3.0-only",
       "kind": "go",
       "url": "https://github.com/enfein/mieru",
@@ -1402,7 +1402,7 @@
     },
     {
       "name": "github.com/openweir/mihomo",
-      "version": "v1.19.34-0.20261122175947-8d0770267d54",
+      "version": "v1.19.34-0.20261211105527-51372aa1272c",
       "license": "GPL-3.0-only",
       "kind": "go",
       "url": "https://github.com/openweir/mihomo",

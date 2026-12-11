@@ -176,8 +176,8 @@ Profile Signer」角色。仓库改名、转移或换 Environment 时要同步�
   警告，见第 3 节）；
 - 激活时的批准与 VPN 配置的允许；系统要求重启时的提示；
 - app 在 hardened runtime 下启动，"登录时打开"（`SMAppService`）；
-- 扩展找到 utun 描述符；四种栈（包括默认的 `mips`，D3）经过 utun 的流量、DNS 劫持（198.18.0.2）；断开与重连后
-  描述符的归属；
+- 扩展找到 utun 描述符；四种栈（包括默认的 `mips`，D3）经过 utun 的流量、DNS 劫持（198.18.0.2），其中 `system`、
+  `mixed` 的 TCP 靠增强版把转发监听绑定到 utun（[architecture.md](architecture.md) §3.4）；断开与重连后描述符的归属；
 - `includeAllNetworks`（D19）：打开后系统默认绕开隧道的流量也进入隧道，局域网流量不进；扩展自己（mihomo 的出站）
   的流量不被卷回隧道；`mips` 和 `gvisor` 栈都能工作；保存配置时系统是否再次请用户允许；
 - provider message 的大小上限（D8）：用一份大配置 `Reload`，记下能带多大；配置不分片，真带不动时回到 D8 重新决定；

@@ -243,12 +243,12 @@ uv run python scripts/gen_screenshots.py
 
 维护配置示例时，按 `src/core/go.mod` 锁定的版本核对参数、互斥条件和服务端要求：
 
-- [mihomo 增强版 Naive 说明](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/docs/naive.md)
-- [Naive 参数与校验](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/adapter/outbound/naive_options.go)
-- [AnyTLS 参数与模式互斥](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/adapter/outbound/anytls.go)
-- [REALITY 参数](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/adapter/outbound/reality.go)与[握手实现](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/component/tls/reality.go)
-- [Snell 参数](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/adapter/outbound/snell.go)与[v6 传输](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/transport/snell/v6.go)
-- [Nowhere NW3 说明](https://github.com/openweir/mihomo/blob/8d0770267d54c47e8ec72250ff8a5bb0be997269/docs/nowhere.md)
+- [mihomo 增强版 Naive 说明](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/docs/naive.md)
+- [Naive 参数与校验](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/adapter/outbound/naive_options.go)
+- [AnyTLS 参数与模式互斥](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/adapter/outbound/anytls.go)
+- [REALITY 参数](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/adapter/outbound/reality.go)与[握手实现](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/component/tls/reality.go)
+- [Snell 参数](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/adapter/outbound/snell.go)与[v6 传输](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/transport/snell/v6.go)
+- [Nowhere NW3 说明](https://github.com/openweir/mihomo/blob/51372aa1272caef1e8ba30160f67221caf64d1d2/docs/nowhere.md)
 - [OpenWeir 的内核集成与约束](architecture.md)
 
 ## 目录
