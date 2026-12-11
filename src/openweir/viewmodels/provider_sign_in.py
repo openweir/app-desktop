@@ -1,7 +1,8 @@
 """Signing in to an OpenWeir provider (docs/accounts.md §2, §3 and §7.3, D55-D58): the steps
 the 账号 page shows in place (ProviderSignInSteps.qml, DESIGN.md "服务商登录"), one at a time.
 
-    address      服务商地址: probe the address, which signs in to nothing
+    address      the built-in provider list (models/provider/directory.py), or 服务商地址
+                 typed by hand: probe the address, which signs in to nothing
     sign_in      密码 or 邮箱验证码 (a segmented control when the provider offers both); a
                  provider that signs in on the web only (a captcha, or methods v1 lacks) says
                  so and points to 从链接导入 instead
@@ -15,6 +16,11 @@ complete): from then on, however the steps end, the provider is synced once they
 profiles get their configs. Exactly one usable subscription and no profile in use yet skips
 the picker and uses that one.
 
+The list is fetched as a flow begins on it, as the steps show it with no flow (the 账号 page
+without accounts) and on 重试; the list that came last stays while another is fetched. It
+offers the providers whose origin no account here has; choosing one probes its origin as if
+it had been typed. An address given to ``open`` goes past the list.
+
 Every request belongs to the flow that made it: cancelling (Esc, 取消) ends the flow, and a
 reply to an ended flow is dropped. A sign-in cancelled before its account is stored stops
 there; one that was storing it already completes, uses nothing, and is synced as 稍后 would."""
@@ -26,6 +32,7 @@ import threading
 import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -37,6 +44,7 @@ from openweir.models import format as fmt
 from openweir.models.library import ProfileLibrary, Updated
 from openweir.models.provider import web
 from openweir.models.provider.api import origin as make_origin
+from openweir.models.provider.directory import Listed, ProviderDirectory, ProviderListError
 from openweir.models.provider.sync import blocked, most_left, names
 from openweir.models.provider.types import (
     PROVIDER_ACCOUNT_CONFLICT,
@@ -71,6 +79,10 @@ STEP_TWO_FACTOR = "two_factor"
 STEP_REPLACE = "replace"
 STEP_PICK = "pick"
 STEP_EMPTY = "empty"
+
+LIST_LOADING = "loading"
+LIST_READY = "ready"
+LIST_FAILED = "failed"
 
 METHOD_PASSWORD = "password"
 METHOD_EMAIL_CODE = "email_code"
@@ -120,6 +132,10 @@ class _Outcome:
 @QmlUncreatable("ProviderSignInViewModel is created in Python and injected into the view.")  # pyright: ignore[reportCallIssue]
 class ProviderSignInViewModel(QObject):
     changed = Signal()
+    # The built-in list's own: it changes as the steps show, which the flow's state decides, so
+    # telling it with ``changed`` would have bindings on the flow (``active``) read again while
+    # they update.
+    providersChanged = Signal()
     # Asked for from elsewhere: the 账号 page shows the steps, or fills in the address they show.
     openRequested = Signal()
     closeRequested = Signal()  # the flow ended; the page puts its steps away
@@ -134,13 +150,27 @@ class ProviderSignInViewModel(QObject):
         library: ProfileLibrary,
         runner: AsyncRunner,
         clock: Callable[[], float] = time.time,
+        *,
+        directory: ProviderDirectory | None = None,
         parent: QObject | None = None,
     ) -> None:
+        """``directory`` gives the built-in provider list; without it there is none, and the
+        first step offers the address field."""
         super().__init__(parent)
         self._library = library
         self._accounts = library.accounts
         self._runner = runner
+        self._directory = directory
         self._clock = clock
+        # The built-in list outlives the flows: the next one shows it while it is fetched again.
+        self._list_state = LIST_LOADING
+        self._listing = 0  # the fetch on its way, by number; 0 for none
+        self._fetches = 0
+        self._listed: tuple[Listed, ...] = ()
+        self._added: frozenset[str] = frozenset()  # origins an account here has
+        self._logos: dict[str, str] = {}  # file URLs, by the logo's URL
+        self._logos_asked: set[str] = set()
+        self._query = ""  # the list's search, cleared as each flow begins and ends
         self._flow = 0  # replies to an older flow are dropped
         # Set as the flow ends, for the requests of it that run on: read on the asyncio thread.
         self._stopped = threading.Event()
@@ -153,6 +183,8 @@ class ProviderSignInViewModel(QObject):
     def _reset(self) -> None:
         self._step = STEP_ADDRESS
         self._address = ""
+        self._manual = False  # the first step shows the address field, not the list
+        self.setProviderQuery("")
         self._busy = False
         self._sending = False
         self._errors: dict[str, str] = {}
@@ -187,26 +219,30 @@ class ProviderSignInViewModel(QObject):
         if self._active:
             if self._step == STEP_ADDRESS and not self._busy and address:
                 self._address = address
+                self._manual = True
                 self._errors = {}
                 self.changed.emit()
                 self.openRequested.emit()
             return
-        self._begin(address)
+        self._begin(address, manual=bool(address))
+        if not address:
+            self.loadProviders()
         self.openRequested.emit()
 
     @Slot()
     def start(self) -> None:
-        """The 账号 page shows the steps by itself, with no account to show: a flow at an
-        empty address, unless one runs already."""
+        """添加服务商: a flow on the provider list, unless one runs already."""
         if not self._active:
-            self._begin("")
+            self._begin("", manual=False)
+            self.loadProviders()
 
-    def _begin(self, address: str) -> None:
+    def _begin(self, address: str, *, manual: bool) -> None:
         self._flow += 1
         self._stopped = threading.Event()
         self._reset()
         self._active = True
         self._address = address
+        self._manual = manual
         self.changed.emit()
 
     @Slot()
@@ -309,9 +345,12 @@ class ProviderSignInViewModel(QObject):
     # -- 1 the address -----------------------------------------------------------------------
     @Slot(str)
     def submitAddress(self, address: str) -> None:
-        """继续: the address made an origin (https only), then what the provider is and how
-        it signs in."""
-        if not self._active or self._busy or self._step != STEP_ADDRESS:
+        """验证服务商: the address made an origin (https only), then what the provider is and
+        how it signs in. With no account, the first step shows before any flow does: this
+        begins one."""
+        if not self._active:
+            self._begin(address, manual=self._manual)
+        if self._busy or self._step != STEP_ADDRESS:
             return
         try:
             origin = make_origin(address)
@@ -333,6 +372,99 @@ class ProviderSignInViewModel(QObject):
             self._unavailable = failure_text(error)
         self._code_sent = False
         self._step = STEP_SIGN_IN
+
+    @Slot()
+    def loadProviders(self) -> None:
+        """Fetch the built-in list, unless a fetch is on its way. The list there is stays
+        until another arrives; without one, the steps show it loading, then failed."""
+        if self._listing:
+            return
+        self._fetches += 1
+        self._listing = fetch = self._fetches
+        if self._list_state == LIST_FAILED:
+            self._list_state = LIST_LOADING
+            self.providersChanged.emit()
+
+        def came(result: tuple[tuple[Listed, ...], frozenset[str]]) -> None:
+            if fetch != self._listing:
+                return
+            self._listing = 0
+            self._listed, self._added = result
+            self._list_state = LIST_READY
+            self._fetch_logos()
+            self.providersChanged.emit()
+
+        def failed(_error: BaseException) -> None:
+            if fetch != self._listing:
+                return
+            self._listing = 0
+            if self._list_state != LIST_READY:
+                self._list_state = LIST_FAILED
+            self.providersChanged.emit()
+
+        self._runner.submit(self._providers(), came, failed)
+
+    async def _providers(self) -> tuple[tuple[Listed, ...], frozenset[str]]:
+        if self._directory is None:
+            raise ProviderListError("no list")
+        listed = await self._directory.providers()
+        summaries = await self._accounts.summaries()
+        return listed, frozenset(summary.provider.origin for summary in summaries)
+
+    def _fetch_logos(self) -> None:
+        directory = self._directory
+        if directory is None:
+            return
+        for provider in self._listed:
+            url = provider.logo
+            if not url or url in self._logos_asked:
+                continue
+            self._logos_asked.add(url)
+
+            def arrived(path: Path | None, url: str = url) -> None:
+                if path is not None:
+                    self._logos[url] = QUrl.fromLocalFile(str(path)).toString()
+                    self.providersChanged.emit()
+
+            self._runner.submit(directory.logo(url), arrived, lambda _error: None)
+
+    @Slot(str)
+    def setProviderQuery(self, query: str) -> None:
+        """The list's search: providers whose name or address has ``query``, in any case."""
+        if query != self._query:
+            self._query = query
+            self.providersChanged.emit()
+
+    @Slot()
+    def enterAddress(self) -> None:
+        """手动输入服务商地址: the address field in place of the list."""
+        if self._busy or self._step != STEP_ADDRESS or self._manual:
+            return
+        self._manual = True
+        self._errors = {}
+        self.changed.emit()
+
+    @Slot()
+    def listProviders(self) -> None:
+        """从服务商列表选择: the list, fetched now unless it is there or on its way."""
+        if self._busy or self._step != STEP_ADDRESS or not self._manual:
+            return
+        self._manual = False
+        self._errors = {}
+        self.changed.emit()
+        if self._list_state != LIST_READY:
+            self.loadProviders()
+
+    @Slot(str)
+    def chooseProvider(self, origin: str) -> None:
+        """A provider of the list: its origin is probed as if it had been typed, with the
+        address field showing it."""
+        if origin in self._added or all(p.origin != origin for p in self._listed):
+            return
+        if self._active and (self._busy or self._step != STEP_ADDRESS):
+            return
+        self._manual = True
+        self.submitAddress(origin)
 
     # -- 2 signing in ------------------------------------------------------------------------
     @Slot(str)
@@ -482,6 +614,8 @@ class ProviderSignInViewModel(QObject):
         assert signed is not None
         self._provider_id = signed.provider.id
         self._session = None
+        self._added |= {signed.provider.origin}
+        self.providersChanged.emit()
         self.signedIn.emit(signed.provider.id)
         self.profilesChanged.emit()
         if outcome.used:
@@ -622,12 +756,12 @@ class ProviderSignInViewModel(QObject):
 
     @Slot()
     def importFromLink(self) -> None:
-        """从链接导入, for a provider that signs in on the web only: the flow ends and the
-        subscriptions page opens its link form, for the link copied from the user center."""
-        if not self._active:
-            return
+        """从链接导入, for a provider that signs in on the web only, or from the list, for
+        someone with a subscription link and no account: any flow ends and the subscriptions
+        page opens its link form."""
         self.linkImportRequested.emit()
-        self._finish()
+        if self._active:
+            self._finish()
 
     # -- what the steps show -----------------------------------------------------------------
     @Property(bool, notify=changed)
@@ -690,6 +824,45 @@ class ProviderSignInViewModel(QObject):
     def address(self) -> str:
         """The address to fill in: given to ``open``, or the origin it was made."""
         return self._address
+
+    @Property(bool, notify=changed)
+    def manual(self) -> bool:
+        """The first step shows the address field (手动输入, or an address given), not the
+        list."""
+        return self._manual
+
+    @Property(str, notify=providersChanged)
+    def providersState(self) -> str:
+        """The built-in list: loading, ready, or failed (no list has come)."""
+        return self._list_state
+
+    @Property(str, notify=providersChanged)
+    def providerQuery(self) -> str:
+        return self._query
+
+    @Property("QVariantList", notify=providersChanged)  # pyright: ignore[reportArgumentType]
+    def providers(self) -> list[dict[str, Any]]:
+        """The list's rows that match the search, in its order: name, origin, host, logo (a
+        file URL, empty until it is on disk or for none), initial (the name's first letter,
+        for a provider with no logo) and added (an account here has its origin: not chosen
+        again)."""
+        query = self._query.strip().casefold()
+        rows = []
+        for provider in self._listed:
+            host = urlsplit(provider.origin).netloc
+            if query and query not in provider.name.casefold() and query not in host.casefold():
+                continue
+            rows.append(
+                {
+                    "name": provider.name,
+                    "origin": provider.origin,
+                    "host": host,
+                    "logo": self._logos.get(provider.logo, ""),
+                    "initial": provider.name[:1].upper(),
+                    "added": provider.origin in self._added,
+                }
+            )
+        return rows
 
     def _host(self) -> str:
         return urlsplit(self._probe.origin).netloc if self._probe is not None else ""

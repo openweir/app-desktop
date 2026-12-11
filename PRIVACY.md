@@ -19,15 +19,16 @@ OpenWeir 是网络代理客户端。OpenWeir 本身没有账户，不收集使�
 | 组网 | 组网服务的控制服务器和网络里的其他设备 | 配置里有 Tailscale、ZeroTier、EasyTier 出站，或在应用里添加了网络时，内核按配置连接它们的服务；Tailscale 的登录页在你的浏览器里打开 |
 | iCloud 备份（仅 macOS） | Apple（CloudKit） | 只在你开启时：备份快照（见下面的"备份"）存进你自己 iCloud 账户的私有数据库 |
 | Google Drive 备份 | Google（`accounts.google.com`、`oauth2.googleapis.com`、`www.googleapis.com`） | 只在你登录后：登录时浏览器打开 Google 的授权页；之后界面以当前用户身份、跟随系统代理设置，换取访问令牌，读取账户的邮箱，把备份快照存进你自己 Google 云端硬盘里本应用专属的隐藏目录。退出登录时向 Google 撤销授权 |
+| 服务商列表 | GitHub（`raw.githubusercontent.com`），不通时依次是 jsDelivr 与它的镜像（`cdn.jsdmirror.com`、`cdn.jsdmirror.cn`、`fastly.jsdelivr.net`、`gcore.jsdelivr.net`、`cdn.jsdelivr.net`）；列表里服务商的站点 | 打开登录服务商的第一步时，下载公开的服务商列表（openweir/assets 仓库的 `providers.json`）：你的 IP、User-Agent `OpenWeir/<版本> (Windows、macOS 或 Linux)`。列表里有标志的服务商，每次运行从它自己的站点下载一次标志：你的 IP 和同样的 User-Agent，不带账户或订阅内容。由界面以当前用户身份发出，跟随系统代理设置 |
 | 服务商账户 | 你登录的 OpenWeir 服务商（你输入的地址） | 只在你登录后：登录、同步订阅和下载配置，拨动「自动续费」时发送这个开关，退出登录时结束会话。详见下面的"服务商账户" |
 
-GitHub、jsDelivr 与它的镜像、Cloudflare、VPN Gate、组网服务、Apple、Google 和你登录的服务商收到数据后如何处理，适用它们各自的隐私政策。点击网页上的"一键导入"链接只会在 OpenWeir 里预填订阅
+GitHub、jsDelivr 与它的镜像、Cloudflare、VPN Gate、组网服务、Apple、Google、服务商列表里的服务商和你登录的服务商收到数据后如何处理，适用它们各自的隐私政策。点击网页上的"一键导入"链接只会在 OpenWeir 里预填订阅
 链接和名称，由你确认后才下载。
 
 ## 服务商账户
 
 服务商是部署了 OpenWeir 面板、提供订阅的第三方，不是 OpenWeir 的开发者。只在你登录后，OpenWeir 才向你输入地址的那个
-服务商发出下面的请求；请求由界面以当前用户身份发出，跟随系统代理设置。
+服务商发出下面的请求（登录前只有服务商列表里的标志，见上表）；请求由界面以当前用户身份发出，跟随系统代理设置。
 
 - **登录**：先读取服务商公开的站点信息、登录方式和人机验证设置，确认这是 OpenWeir 服务商；再发送你输入的邮箱或用户名
   和密码，或邮箱验证码，开启了两步验证时还有它的验证码。服务商可能按 IP 和 User-Agent 给新的登录发提醒邮件。
@@ -55,6 +56,8 @@ GitHub、jsDelivr 与它的镜像、Cloudflare、VPN Gate、组网服务、Apple
   得到的令牌和登录服务商得到的令牌存在系统凭据库（Windows 凭据管理器、macOS 钥匙串、Linux 的 Secret Service，如 GNOME
   钥匙环、KWallet），不进数据库、备份或诊断信息。组网的登录状态和设备身份由内核存在运行中的配置所在的目录里。
 - **地区旗帜**：下载过的旗帜在用户数据目录的 `flags/circle-flags-2.9.0/`，只是公开的图片，删掉后需要时重新下载。
+- **服务商列表**：服务商的标志存在用户数据目录的 `providers/logos/`，上次取到列表的来源记在 `providers/source`；列表本身
+  不存。都是公开内容，删掉后需要时重新下载。
 - **日志**：内核日志只在内存里，由你在日志页导出；Windows 服务自己的运行日志（启动、停止、出错）在
   `C:\ProgramData\OpenWeir\service.log`，Linux 服务的在系统日志（journal）里，`journalctl -u openweir` 可以查看。
 - **崩溃记录**：界面的未处理异常和致命堆栈保存在用户数据目录的 `crashes/`；Go 宿主的 panic 和运行时致命错误

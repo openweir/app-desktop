@@ -69,7 +69,9 @@ ScrollView {
         const reason = Focus.reasonAfter(focused)
         Qt.callLater(() => {
             const next = sections.count > 0 ? (sections.itemAt(Math.min(index, sections.count - 1)) as AccountSection).moreButton : null
-            const target = next ?? steps.stepFocus()
+            // The steps hand it on to their step's control once it is there: the list may come
+            // or fail meanwhile.
+            const target = next ?? steps
             if (signOutDialog.visible)
                 signOutDialog.returnFocusTo = target
             else if (subscriptionDialogs.handFocus(target))

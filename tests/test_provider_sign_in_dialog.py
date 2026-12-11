@@ -7,20 +7,39 @@ test_provider_sign_in.py."""
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import pytest
 from PySide6.QtCore import QRectF, Qt, QUrl
 from PySide6.QtGui import QAccessible, QGuiApplication, QKeySequence
-from PySide6.QtQuick import QQuickItem
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 
+from openweir.app import load_ui
+from openweir.models.credentials import KeyringCredentials, ProviderToken, ProviderTokens
+from openweir.models.provider.store import ProviderStore
+from openweir.models.provider.types import PROVIDER_NOT_OPENWEIR, Probe, ProviderError
+from openweir.models.store import ProfileStore
 from openweir.viewmodels import provider_sign_in
+from openweir.viewmodels.appearance import Appearance
+from openweir.viewmodels.composition import compose
+from tests.support.i18n import ui_language
 from tests.support.provider_server import EMAIL, GIB, PASSWORD, FakeProvider
-from tests.support.simulated import SAMPLE_CONFIG
+from tests.support.releases import offline_updater
+from tests.support.simulated import (
+    EXAMPLE_PROVIDERS,
+    SAMPLE_CONFIG,
+    SimulatedFetcher,
+    SimulatedHost,
+    SimulatedProviderList,
+    seed_profiles,
+)
 from tests.support.window import Loaded, accessible, find, find_all, kind
 
 Role = QAccessible.Role
@@ -108,12 +127,14 @@ def focused_field(loaded: Loaded) -> str:
 
 
 def to_sign_in(qtbot: QtBot, loaded: Loaded, provider: FakeProvider) -> None:
-    """The address typed into the first step, and 继续."""
+    """The address typed into the first step, and 验证服务商. These windows have no provider
+    list, so the step offers the address field once the list has failed."""
     page(qtbot, loaded)
+    qtbot.waitUntil(lambda: bool(shown(loaded, lambda i: kind(i) == "AppTextField")), timeout=WAIT)
     (field,) = shown(loaded, lambda i: kind(i) == "AppTextField")
     field.forceActiveFocus(Qt.FocusReason.TabFocusReason)
     loaded.type(qtbot, provider.base)
-    loaded.key(qtbot, Qt.Key.Key_Return)  # 继续
+    loaded.key(qtbot, Qt.Key.Key_Return)  # 验证服务商
     vm = loaded.view_models.provider_sign_in
     qtbot.waitUntil(lambda: vm.property("step") == "sign_in", timeout=WAIT)
 
@@ -260,7 +281,7 @@ def test_esc_cancels_even_while_waiting(
 
 
 @pytest.mark.usefixtures("screen_reader")
-def test_a_provider_link_opens_the_steps_on_continue(
+def test_a_provider_link_opens_the_steps_on_verify(
     qtbot: QtBot, provider: FakeProvider, loaded: Loaded
 ) -> None:
     loaded.view_models.shell.setPage("home")
@@ -268,7 +289,7 @@ def test_a_provider_link_opens_the_steps_on_continue(
     loaded.view_models.open_link(f"openweir://provider?url={url}")
     assert loaded.view_models.shell.property("currentPage") == "accounts"
     assert loaded.view_models.provider_sign_in.property("address") == "https://example.com"
-    qtbot.waitUntil(lambda: loaded.focused_text() == "继续", timeout=WAIT)
+    qtbot.waitUntil(lambda: loaded.focused_text() == "验证服务商", timeout=WAIT)
     (field,) = shown(loaded, lambda i: kind(i) == "AppTextField")
     assert field.property("text") == "https://example.com"
     assert loaded.focus_ring(loaded.focused()) is None  # focused as the steps opened
@@ -400,3 +421,228 @@ def test_the_code_takes_as_many_digits_as_the_provider_sends(
         assert field.property("text").strip() == "87654321"
     finally:
         clipboard.setText(original)
+
+
+# -- the built-in provider list ----------------------------------------------------------------
+@pytest.fixture
+def providers() -> SimulatedProviderList:
+    return SimulatedProviderList()
+
+
+@pytest.fixture
+def added(request: pytest.FixtureRequest) -> bool:
+    """Whether the list has 示例服务商 B, whose account is here already. Parametrize
+    indirectly."""
+    return getattr(request, "param", False)
+
+
+# Refuses connections: the account's sync on start reaches no network.
+ADDED = "https://127.0.0.1:1"
+
+
+@pytest.fixture
+def listing(
+    qtbot: QtBot,
+    tmp_path: Path,
+    providers: SimulatedProviderList,
+    added: bool,
+    appearance: Appearance,
+) -> Iterator[Loaded]:
+    """The main window, in Chinese, with the example providers as the built-in list."""
+    store = ProfileStore(tmp_path)
+    seed_profiles(store, time.time())
+    if added:
+        listed = EXAMPLE_PROVIDERS["providers"]
+        providers.document = {"providers": [*listed, {"name": "示例服务商 B", "url": ADDED}]}
+        record = ProviderStore(store.database).add(ADDED, "示例服务商 B", EMAIL, "user-1")
+        ProviderTokens(KeyringCredentials()).save(record.id, ProviderToken("token", "user-1"))
+    with ui_language("zh"):
+        view_models = compose(
+            SimulatedHost(),
+            store,
+            SimulatedFetcher(),
+            appearance=appearance,
+            updater=offline_updater(tmp_path),
+            provider_list=providers,
+        )
+        engine = QQmlApplicationEngine()
+        warnings: list[str] = []
+        engine.warnings.connect(lambda errors: warnings.extend(e.toString() for e in errors))
+        try:
+            assert load_ui(engine, view_models)
+            (window,) = engine.rootObjects()
+            assert isinstance(window, QQuickWindow)
+            view_models.start()
+            yield Loaded(view_models, engine, window, warnings)
+        finally:
+            view_models.shutdown()
+            for root in engine.rootObjects():
+                root.deleteLater()
+            del engine
+
+
+class Probes:
+    """Stands in for probing an address: records it and refuses it as no OpenWeir provider,
+    so that a provider chosen from the list reaches no network."""
+
+    def __init__(self) -> None:
+        self.addresses: list[str] = []
+
+    async def __call__(self, address: str) -> Probe:
+        self.addresses.append(address)
+        raise ProviderError(PROVIDER_NOT_OPENWEIR, "not OpenWeir")
+
+
+def provider_list(loaded: Loaded) -> QQuickItem:
+    (found,) = shown(loaded, lambda i: kind(i) == "ProviderList")
+    return found
+
+
+@pytest.mark.usefixtures("screen_reader")
+@pytest.mark.parametrize("added", [True], indirect=True)
+def test_the_list_by_keyboard_alone(
+    qtbot: QtBot, listing: Loaded, providers: SimulatedProviderList
+) -> None:
+    loaded = listing
+    vm = loaded.view_models.provider_sign_in
+    probes = Probes()
+    loaded.view_models.library.accounts.probe = probes  # type: ignore[method-assign]
+    # An account is here: 添加服务商 opens the steps on the list, fetched now.
+    loaded.view_models.shell.setPage("accounts")
+
+    def add_button() -> QQuickItem | None:
+        return find(
+            loaded.window.contentItem(),
+            lambda i: kind(i) == "AppButton" and i.property("text") == "添加服务商",
+        )
+
+    qtbot.waitUntil(lambda: add_button() is not None, timeout=WAIT)
+    add = add_button()
+    assert add is not None
+    add.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    loaded.key(qtbot, Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: vm.property("providersState") == "ready", timeout=WAIT)
+    assert (
+        providers.asked[0]
+        == "https://raw.githubusercontent.com/openweir/assets/main/providers.json"
+    )
+    assert heading(loaded) == "登录服务商"
+    # The list has the focus, on the first provider; the one with an account is dimmed,
+    # 已添加, and skipped.
+    qtbot.waitUntil(lambda: kind(loaded.focused()) == "ProviderList", timeout=WAIT)
+    box = accessible(loaded.focused())
+    assert (box.role, box.name) == (Role.List, "服务商")
+    assert [row["added"] for row in vm.property("providers")] == [False, False, False, True]
+    assert {"示例云", "panel.example.com", "示例服务商 B", "127.0.0.1:1", "已添加"} <= {
+        i.property("text") for i in shown(loaded, lambda i: kind(i) in ("UiText", "Badge"))
+    }
+    dimmed = [i for i in shown(loaded, lambda i: accessible(i).description == "已添加")]
+    assert len(dimmed) == 1
+    assert not dimmed[0].isEnabled()
+    heard = loaded.announcements()
+    for _ in range(3):
+        loaded.key(qtbot, Qt.Key.Key_Down)
+    assert heard == [f"示例服务商 A{COMMA}a.example.net", f"Example Networks{COMMA}example.org"]
+    loaded.key(qtbot, Qt.Key.Key_Up)
+    loaded.key(qtbot, Qt.Key.Key_Up)
+    assert heard[-1] == f"示例云{COMMA}panel.example.com"
+    # Enter chooses it: its origin is probed, in the address field, which says why not.
+    loaded.key(qtbot, Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: probes.addresses == ["https://panel.example.com"], timeout=WAIT)
+    qtbot.waitUntil(lambda: focused_field(loaded) == "服务商地址", timeout=WAIT)
+    assert loaded.focused().property("text") == "https://panel.example.com"
+    assert vm.property("addressError") != ""
+    # 从服务商列表选择 goes back to it.
+    (back,) = shown(
+        loaded, lambda i: kind(i) == "LinkButton" and i.property("text") == "从服务商列表选择"
+    )
+    loaded.click(qtbot, back)
+    qtbot.waitUntil(lambda: kind(loaded.focused()) == "ProviderList", timeout=WAIT)
+    # The search narrows it; Enter there chooses the first match.
+    search = loaded.item(lambda i: kind(i) == "SearchField" and i.isVisible())
+    search.forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    loaded.type(qtbot, "EXAMPLE.ORG")
+    assert [row["name"] for row in vm.property("providers")] == ["Example Networks"]
+    loaded.key(qtbot, Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: probes.addresses[-1:] == ["https://example.org"], timeout=WAIT)
+    # Esc puts the steps away.
+    qtbot.waitUntil(lambda: focused_field(loaded) == "服务商地址", timeout=WAIT)
+    loaded.key(qtbot, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not vm.property("active"), timeout=WAIT)
+    assert loaded.warnings == []
+
+
+@pytest.mark.usefixtures("screen_reader")
+def test_the_list_loading_and_typing_the_address_meanwhile(
+    qtbot: QtBot, listing: Loaded, providers: SimulatedProviderList
+) -> None:
+    loaded = listing
+    vm = loaded.view_models.provider_sign_in
+    providers.ready.clear()
+    page(qtbot, loaded)
+    qtbot.waitUntil(lambda: bool(providers.asked), timeout=WAIT)
+    assert vm.property("providersState") == "loading"
+    # Placeholder rows after a moment, and what is going on under them; no search yet.
+    box = provider_list(loaded)
+    qtbot.waitUntil(
+        lambda: any(
+            kind(i) == "QQuickColumn" and i.property("opacity") == 1
+            for i in find_all(box, lambda i: True)
+        ),
+        timeout=WAIT,
+    )
+    assert shown(loaded, lambda i: i.property("text") == "正在获取服务商列表…")
+    (search,) = shown(loaded, lambda i: kind(i) == "SearchField")
+    assert not search.isEnabled()
+    # 手动输入服务商地址 needs no list.
+    (manual,) = shown(
+        loaded, lambda i: i.property("text") == "手动输入服务商地址" and kind(i) != "UiText"
+    )
+    loaded.click(qtbot, manual)
+    assert vm.property("manual")
+    qtbot.waitUntil(lambda: focused_field(loaded) == "服务商地址", timeout=WAIT)
+    assert shown(loaded, lambda i: i.property("text") == "服务商的网站或面板地址")
+    assert not shown(loaded, lambda i: kind(i) == "ProviderList")
+    loaded.type(qtbot, "panel.example")
+    # The list comes meanwhile: the field stays, with what was typed and the focus.
+    providers.ready.set()
+    qtbot.waitUntil(lambda: vm.property("providersState") == "ready", timeout=WAIT)
+    qtbot.wait(100)
+    assert focused_field(loaded) == "服务商地址"
+    assert loaded.focused().property("text") == "panel.example"
+    assert loaded.warnings == []
+
+
+@pytest.mark.usefixtures("screen_reader")
+def test_a_list_that_cannot_be_had_offers_the_address_and_a_retry(
+    qtbot: QtBot, listing: Loaded, providers: SimulatedProviderList
+) -> None:
+    loaded = listing
+    vm = loaded.view_models.provider_sign_in
+    providers.error = OSError("offline")
+    page(qtbot, loaded)
+    qtbot.waitUntil(lambda: vm.property("providersState") == "failed", timeout=WAIT)
+    assert len(providers.asked) == 6  # GitHub and the five CDNs
+    # A warning, since the address field is the way on, with 重试; the field has the focus.
+    (banner,) = shown(loaded, lambda i: kind(i) == "Banner")
+    assert banner.property("tone") == "warning"
+    assert accessible(banner).name == f"服务商列表暂时获取不到{COMMA}可以直接填写服务商地址"
+    (field,) = shown(loaded, lambda i: kind(i) == "AppTextField")
+    assert accessible(field).name == "服务商地址"
+    assert not shown(loaded, lambda i: kind(i) in ("ProviderList", "SearchField"))
+    assert button(loaded, "验证服务商")
+    # 重试: loading, then the list.
+    providers.error = None
+    retry = button(loaded, "重试")
+    loaded.click(qtbot, retry)
+    qtbot.waitUntil(lambda: vm.property("providersState") == "ready", timeout=WAIT)
+    qtbot.waitUntil(lambda: bool(shown(loaded, lambda i: kind(i) == "ProviderList")), timeout=WAIT)
+    assert not shown(loaded, lambda i: kind(i) == "Banner")
+    assert [row["name"] for row in vm.property("providers")] == [
+        "示例云",
+        "示例服务商 A",
+        "Example Networks",
+    ]
+    # The example provider's logo shows once it is on disk.
+    qtbot.waitUntil(lambda: vm.property("providers")[0]["logo"] != "", timeout=WAIT)
+    assert loaded.warnings == []

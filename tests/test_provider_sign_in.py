@@ -1,5 +1,6 @@
 """Signing in to a provider (viewmodels/provider_sign_in.py, docs/accounts.md §7.3) against a
-stand-in for api-edge on 127.0.0.1: each step of the dialog, two-factor, email codes, providers
+stand-in for api-edge on 127.0.0.1: the built-in provider list on the first step, each step of
+the dialog, two-factor, email codes, providers
 that sign in on the web only, replacing another account, the picker's rules for zero, one and
 several subscriptions, errors under their fields, and cancelling while a request runs. The
 dialog itself is tested in test_provider_sign_in_dialog.py."""
@@ -19,6 +20,7 @@ from pytestqt.qtbot import QtBot
 from openweir.models.library import ProfileLibrary
 from openweir.models.provider import types
 from openweir.models.provider.api import HttpProviderApi
+from openweir.models.provider.directory import Listed, ProviderDirectory, ProviderListError
 from openweir.models.provider.types import ProviderState
 from openweir.models.store import ProfileStore
 from openweir.viewmodels import provider_sign_in
@@ -104,11 +106,37 @@ class Hold:
         return held
 
 
+class ListDirectory(ProviderDirectory):
+    """The built-in list as ``listed`` says, or ``error``; logos from ``logos``."""
+
+    def __init__(self, directory: Path, listed: tuple[Listed, ...] = ()) -> None:
+        super().__init__(None, directory)
+        self.listed = listed
+        self.error: Exception | None = None
+        self.fetches = 0
+        self.logos: dict[str, Path] = {}
+
+    async def providers(self) -> tuple[Listed, ...]:
+        self.fetches += 1
+        if self.error is not None:
+            raise self.error
+        return self.listed
+
+    async def logo(self, url: str) -> Path | None:
+        return self.logos.get(url)
+
+
 class Flow:
     """The view model over a library that reaches the fake provider, on the app's runner."""
 
     def __init__(
-        self, qtbot: QtBot, directory: Path, provider: FakeProvider, *, seeded: bool
+        self,
+        qtbot: QtBot,
+        directory: Path,
+        provider: FakeProvider,
+        *,
+        seeded: bool,
+        listing: ProviderDirectory | None = None,
     ) -> None:
         self.qtbot = qtbot
         self.now = NOW
@@ -129,7 +157,9 @@ class Flow:
         )
         self.runner = AsyncRunner()
         self.runner.start()
-        self.vm = ProviderSignInViewModel(self.library, self.runner, lambda: self.now)
+        self.vm = ProviderSignInViewModel(
+            self.library, self.runner, lambda: self.now, directory=listing
+        )
         self.heard: dict[str, int] = dict.fromkeys(SIGNALS, 0)
         for name in SIGNALS:
             getattr(self.vm, name).connect(lambda *_, name=name: self._heard(name))
@@ -685,6 +715,207 @@ def test_a_sign_in_that_completes_after_cancelling_is_synced(flow: Flow) -> None
     assert len(flow.signed_in) == 1
     assert not flow.get("active")
     assert flow.get("step") == "address"
+
+
+@pytest.fixture
+def listing(tmp_path: Path, provider: FakeProvider) -> ListDirectory:
+    """The fake provider, at its loopback address, and another provider in the list."""
+    return ListDirectory(
+        tmp_path / "providers",
+        (
+            Listed("示例服务商", provider.base, "https://panel.example.com/logo.png"),
+            Listed("Example Networks", "https://example.org", ""),
+        ),
+    )
+
+
+@pytest.fixture
+def listed(
+    qtbot: QtBot, tmp_path: Path, provider: FakeProvider, listing: ListDirectory
+) -> Iterator[Flow]:
+    made = Flow(qtbot, tmp_path, provider, seeded=True, listing=listing)
+    yield made
+    made.close()
+
+
+def names(flow: Flow) -> list[str]:
+    return [row["name"] for row in flow.get("providers")]
+
+
+def test_the_list_comes_as_a_flow_begins_and_a_provider_in_it_signs_in(
+    listed: Flow, listing: ListDirectory
+) -> None:
+    flow = listed
+    assert flow.get("providersState") == "loading"
+    flow.vm.start()
+    assert not flow.get("manual")
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "ready", timeout=10_000)
+    host = flow.provider.base.removeprefix("http://")
+    assert flow.get("providers") == [
+        {
+            "name": "示例服务商",
+            "origin": flow.provider.base,
+            "host": host,
+            "logo": "",
+            "initial": "示",
+            "added": False,
+        },
+        {
+            "name": "Example Networks",
+            "origin": "https://example.org",
+            "host": "example.org",
+            "logo": "",
+            "initial": "E",
+            "added": False,
+        },
+    ]
+    # Choosing one probes its origin, the address field showing it.
+    flow.vm.chooseProvider(flow.provider.base)
+    assert flow.get("manual")
+    assert flow.get("address") == flow.provider.base
+    flow.settle()
+    assert flow.get("step") == "sign_in"
+    flow.vm.signInPassword(EMAIL, PASSWORD)
+    flow.settle()
+    assert flow.get("step") == "pick"
+    flow.vm.later()
+    assert not flow.get("active")
+    assert not flow.get("manual")
+    # Its account is here now: the next flow's list, fetched again, has it 已添加, and it
+    # cannot be chosen again from there.
+    flow.vm.start()
+    assert [row["added"] for row in flow.get("providers")] == [True, False]
+    flow.qtbot.waitUntil(lambda: listing.fetches == 2, timeout=10_000)
+    flow.drain()
+    assert [row["added"] for row in flow.get("providers")] == [True, False]
+    flow.vm.chooseProvider(flow.provider.base)
+    assert not flow.get("busy")
+    assert not flow.get("manual")
+    # Nor can a provider the list lacks.
+    flow.vm.chooseProvider("https://elsewhere.example.com")
+    assert not flow.get("busy")
+
+
+def test_a_list_that_cannot_be_had_offers_the_field_and_retries(
+    listed: Flow, listing: ListDirectory
+) -> None:
+    flow = listed
+    listing.error = ProviderListError("no source gave the list")
+    # The page with no account shows the first step before any flow.
+    flow.vm.loadProviders()
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "failed", timeout=10_000)
+    assert not flow.get("active")
+    assert flow.get("providers") == []
+    # 重试: loading again, then the list.
+    listing.error = None
+    flow.vm.loadProviders()
+    assert flow.get("providersState") == "loading"
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "ready", timeout=10_000)
+    assert names(flow) == ["示例服务商", "Example Networks"]
+    # Failing once there is a list keeps it.
+    listing.error = ProviderListError("offline")
+    flow.vm.loadProviders()
+    flow.qtbot.waitUntil(lambda: listing.fetches == 3, timeout=10_000)
+    flow.drain()
+    assert flow.get("providersState") == "ready"
+    assert names(flow) == ["示例服务商", "Example Networks"]
+
+
+def test_the_list_tells_its_changes_apart_from_the_flows(
+    listed: Flow, listing: ListDirectory, tmp_path: Path
+) -> None:
+    """The steps show as the flow's state says, and fetch the list as they show: were the list
+    told with ``changed``, bindings on the flow would be read again while they update."""
+    flow = listed
+    told = {"changed": 0, "providersChanged": 0}
+    for name in told:
+        getattr(flow.vm, name).connect(lambda name=name: told.__setitem__(name, told[name] + 1))
+    listing.error = ProviderListError("offline")
+    flow.vm.loadProviders()
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "failed", timeout=10_000)
+    listing.error = None
+    logo = tmp_path / "logo.png"
+    logo.write_bytes(b"\x89PNG\r\n\x1a\n")
+    listing.logos["https://panel.example.com/logo.png"] = logo
+    flow.vm.loadProviders()  # failed to loading, at once
+    assert flow.get("providersState") == "loading"
+    flow.qtbot.waitUntil(
+        lambda: flow.get("providers")[:1] != [] and flow.get("providers")[0]["logo"] != "",
+        timeout=10_000,
+    )
+    flow.vm.setProviderQuery("example")
+    assert told["changed"] == 0
+    assert told["providersChanged"] >= 5
+
+
+def test_typing_the_address_begins_a_flow_without_the_list(
+    listed: Flow, listing: ListDirectory
+) -> None:
+    flow = listed
+    listing.error = ProviderListError("offline")
+    flow.vm.loadProviders()
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "failed", timeout=10_000)
+    # Typed in the field the failed list shows: a flow begins and probes, the list waits.
+    flow.vm.submitAddress(flow.provider.base)
+    assert flow.get("active")
+    assert flow.get("busy")
+    assert not flow.get("manual")
+    flow.settle()
+    assert flow.get("step") == "sign_in"
+    assert listing.fetches == 1
+
+
+def test_the_search_and_the_address_field_in_place_of_the_list(
+    listed: Flow, listing: ListDirectory
+) -> None:
+    flow = listed
+    flow.vm.start()
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "ready", timeout=10_000)
+    flow.vm.setProviderQuery("  EXAMPLE ")
+    assert names(flow) == ["Example Networks"]
+    flow.vm.setProviderQuery("127.0.0")
+    assert names(flow) == ["示例服务商"]
+    flow.vm.setProviderQuery("示例")
+    assert names(flow) == ["示例服务商"]
+    flow.vm.setProviderQuery("nothing")
+    assert names(flow) == []
+    # 手动输入服务商地址, and back to the list (从服务商列表选择), which keeps its search.
+    flow.vm.enterAddress()
+    assert flow.get("manual")
+    flow.vm.listProviders()
+    assert not flow.get("manual")
+    assert flow.get("providerQuery") == "nothing"
+    assert listing.fetches == 1
+    # The flow ends: the next one starts on the whole list.
+    flow.vm.cancel()
+    assert flow.get("providerQuery") == ""
+    assert len(names(flow)) == 2
+
+
+def test_an_address_given_goes_past_the_list(listed: Flow, listing: ListDirectory) -> None:
+    flow = listed
+    flow.start("https://example.com")
+    assert flow.get("manual")
+    flow.drain()
+    assert listing.fetches == 0
+    # The list is there for the asking, fetched now since it was not.
+    flow.vm.listProviders()
+    assert not flow.get("manual")
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "ready", timeout=10_000)
+
+
+def test_a_logo_shows_once_it_is_on_disk(
+    listed: Flow, listing: ListDirectory, tmp_path: Path
+) -> None:
+    flow = listed
+    logo = tmp_path / "logo.png"
+    logo.write_bytes(b"\x89PNG\r\n\x1a\n")
+    listing.logos["https://panel.example.com/logo.png"] = logo
+    flow.vm.start()
+    flow.qtbot.waitUntil(lambda: flow.get("providersState") == "ready", timeout=10_000)
+    flow.qtbot.waitUntil(lambda: flow.get("providers")[0]["logo"] != "", timeout=10_000)
+    assert flow.get("providers")[0]["logo"] == QUrl.fromLocalFile(str(logo)).toString()
+    assert flow.get("providers")[1]["logo"] == ""
 
 
 def test_esc_while_probing_drops_the_probe(flow: Flow) -> None:

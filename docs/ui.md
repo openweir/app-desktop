@@ -54,6 +54,10 @@
   - `MacExtensionHost`：启停和控制消息都通过 ctypes 调用管理库，请求映射沿用 `ServiceHost`（apple/README.md）。
 
   测试和 `scripts/preview.py` 用 `tests/support/simulated.py` 里的模拟宿主。
+- **GitHub 上的文件**：地区旗帜（`models/flags.py`）和内置服务商列表（`models/provider/directory.py`）从 GitHub 和
+  jsDelivr 的 CDN 里取，`models/mirror.Sources` 从上次应答的来源开始依次尝试，来源给的内容由调用方检查，所以来源只能让
+  获取失败，改不了存下的内容。外来的 SVG（旗帜、服务商标志）只接受只画图形、画出来不超过 2000 个元素的
+  （`models/svg.py`）。
 - **配置库** `ProfileLibrary`（`models/library/`）让订阅、分流和运行中的隧道保持一致，ViewModel 只经它改动这些。
   各部分共用一个核心（`core.py`：存储、宿主、一把 `asyncio.Lock`，以及读订阅、拼装、校验和重载这几步），每部分管
   一件事：`profiles`（导入、更新、使用和删除订阅，覆写，恢复备份）、`plans`（分流方式、方案、节点池设置和编辑器要
@@ -511,6 +515,13 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   - **侧栏的「账号」**（DESIGN.md「侧栏导航」，accounts.md 7.1 节）：「账号」一直列出，在「订阅」之上；没有账户时
     它就是登录服务商的地方。退出了最后一个服务商，窗口留在账号页，页面换成登录的步骤。重新登录…和
     `openweir://provider` 由 `ProviderSignInViewModel.openRequested` 切到账号页。
+  - **登录的第一步**（accounts.md 7.3 节）：内置服务商列表 `ProviderList` 是一个 Tab 停靠点，↑ ↓ 移动高亮并跳过
+    「已添加」的行，Enter 和空格选中；焦点留在列表上，高亮移到的行（名称和主机）经 `ScreenReader.announce` 读出。
+    搜索框里 ↓ 进入列表，Enter 选第一个匹配。列表获取中焦点在「手动输入服务商地址」上，列表到了移到列表，获取不到
+    移到「服务商地址」；焦点所在的控件随状态消失、或对话框把焦点还给步骤本身时，`ProviderSignInSteps` 把它交给这一步
+    该在的控件。列表的属性（`providersState`、`providers`、`providerQuery`）用自己的通知信号
+    `providersChanged`，不用流程的 `changed`：步骤按 `active` 等流程状态显示，显示时会重新获取列表，若用 `changed`
+    通知，账号页的 `stepsShown` 会在自身更新的过程中被重新求值（binding loop）。
   - **接管方式**：连接时能接管什么由宿主决定（`TunnelHost.takeover`）。宿主发出的每份 `RunOptions` 都先经
     `taken_over` 改写，不论设置怎么写：
 

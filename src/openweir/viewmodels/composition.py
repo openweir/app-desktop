@@ -19,6 +19,7 @@ from openweir.models.flags import VERSION as FLAGS_VERSION
 from openweir.models.flags import Fetch, FlagCache
 from openweir.models.geodata import GeoDownloader, GeoUpdates
 from openweir.models.library import ProfileLibrary
+from openweir.models.provider.directory import Get, ProviderDirectory
 from openweir.models.provider.store import ProviderStore
 from openweir.models.settings import DatabaseSettingsStore, Settings, SettingsStore
 from openweir.models.store import ProfileStore
@@ -168,6 +169,7 @@ def compose(
     take_over: Callable[[], Coroutine[Any, Any, None]] | None = None,
     update_result: int | None = None,
     flag_fetch: Fetch | None = None,
+    provider_list: Get | None = None,
 ) -> ViewModels:
     """``clock`` dates profile updates and subscription expiry. The settings live in the
     profiles' database unless given. ``tray_available`` and ``start_hidden``: see DesktopViewModel.
@@ -181,7 +183,9 @@ def compose(
     ``update_result`` is the Linux install helper's exit code, when the UI starts again after
     it: the window opens on the settings page, whose version row says how it went.
     ``flag_fetch`` fetches the regions' flags that are not cached yet; without it the panel
-    shows the flags already in the profiles' directory, and the codes for the rest."""
+    shows the flags already in the profiles' directory, and the codes for the rest.
+    ``provider_list`` fetches the built-in provider list and its logos; without it the first
+    sign-in step has no list and offers the address field."""
     runner = AsyncRunner()
     settings_store = settings or DatabaseSettingsStore(store.database)
     # The library keeps the provider accounts' sessions in it; diagnostics tell whether there
@@ -222,7 +226,12 @@ def compose(
         runner,
     )
     profiles = ProfilesViewModel(library, runner, clock)
-    provider_sign_in = ProviderSignInViewModel(library, runner, clock)
+    provider_sign_in = ProviderSignInViewModel(
+        library,
+        runner,
+        clock,
+        directory=ProviderDirectory(provider_list, store.directory / "providers"),
+    )
     account = AccountViewModel(library, runner, clock)
     routing = RoutingViewModel(library, runner, settings_store)
     connections = ConnectionsViewModel(host, runner)

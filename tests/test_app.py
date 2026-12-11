@@ -57,7 +57,12 @@ from openweir.models import credentials
 from openweir.models.store import ProfileStore
 from tests.support.credentials import MemoryKeyring
 from tests.support.releases import offline_updater
-from tests.support.simulated import SimulatedFetcher, SimulatedHost, offline_flags
+from tests.support.simulated import (
+    SimulatedFetcher,
+    SimulatedHost,
+    SimulatedProviderList,
+    offline_flags,
+)
 
 
 class Host(SimulatedHost):
@@ -89,6 +94,7 @@ sys.exit(
         SimulatedFetcher(),
         updater=offline_updater(directory),
         flag_fetch=offline_flags,
+        provider_list=SimulatedProviderList(),
     )
 )
 """

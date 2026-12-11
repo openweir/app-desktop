@@ -3296,10 +3296,65 @@ prepend-rules:
     </message>
 </context>
 <context>
+    <name>ProviderList</name>
+    <message>
+        <source>服务商</source>
+        <translation>Providers</translation>
+    </message>
+    <message>
+        <source>已添加</source>
+        <translation>Added</translation>
+    </message>
+</context>
+<context>
     <name>ProviderSignInSteps</name>
+    <message>
+        <source>搜索服务商名称或地址</source>
+        <translation>Search providers by name or address</translation>
+    </message>
+    <message>
+        <source>没有匹配的服务商</source>
+        <translation>No matching providers</translation>
+    </message>
+    <message>
+        <source>正在获取服务商列表…</source>
+        <translation>Getting the provider list…</translation>
+    </message>
+    <message>
+        <source>手动输入服务商地址</source>
+        <translation>Enter a provider address</translation>
+    </message>
+    <message>
+        <source>没有账号也能用：</source>
+        <translation>Works without an account too: </translation>
+    </message>
+    <message>
+        <source>从链接导入订阅</source>
+        <translation>Import a subscription link</translation>
+    </message>
+    <message>
+        <source>服务商列表暂时获取不到</source>
+        <translation>The provider list isn’t available right now</translation>
+    </message>
+    <message>
+        <source>可以直接填写服务商地址</source>
+        <translation>You can enter the provider’s address instead</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
     <message>
         <source>服务商地址</source>
         <translation>Provider address</translation>
+    </message>
+    <message>
+        <source>服务商的网站或面板地址</source>
+        <translation>The provider’s website or panel address</translation>
+    </message>
+    <message>
+        <source>从服务商列表选择</source>
+        <translation>Choose from the provider list</translation>
     </message>
     <message>
         <source>登录方式</source>
@@ -3346,12 +3401,12 @@ prepend-rules:
         <translation>Browse plans</translation>
     </message>
     <message>
-        <source>正在检查…</source>
-        <translation>Checking…</translation>
+        <source>验证中…</source>
+        <translation>Verifying…</translation>
     </message>
     <message>
-        <source>继续</source>
-        <translation>Continue</translation>
+        <source>验证服务商</source>
+        <translation>Verify provider</translation>
     </message>
     <message>
         <source>正在登录…</source>

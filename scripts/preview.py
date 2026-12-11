@@ -17,7 +17,8 @@
     uv run python scripts/preview.py --provider  # signed in to a fake provider: the 账户 page
 
 Profiles live in a temporary directory and links resolve to sample data, so the preview touches
-neither the real profiles nor the network; the regions show the flags that
+neither the real profiles nor the network; the built-in provider list is example providers, and
+the regions show the flags that
 scripts/gen_screenshots.py fetched into build/flags, and their codes without them. Updates come
 from a fake GitHub on a loopback port, whose installer passes a fake signature check. With
 --google, Google Drive is a fake Google on a loopback port too, whose browser consents at once,
@@ -60,6 +61,7 @@ from tests.support.simulated import (
     SAMPLE_CONFIG,
     SimulatedFetcher,
     SimulatedHost,
+    SimulatedProviderList,
     offline_flags,
     seed_long_plan,
     seed_profiles,
@@ -140,5 +142,6 @@ if __name__ == "__main__":
             updater=Updater(Path(directory), ReleaseSource(github.latest_url), FakeVerifier()),
             google=google.provider(MemoryCredentials()) if google else None,
             flag_fetch=offline_flags,
+            provider_list=SimulatedProviderList(),
         )
     raise SystemExit(code)

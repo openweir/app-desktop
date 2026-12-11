@@ -14,6 +14,7 @@ import asyncio
 import json
 import random
 import re
+import threading
 import time
 import uuid
 from collections import deque
@@ -1140,6 +1141,41 @@ async def offline_flags(url: str) -> bytes:
     """The regions' flags in the simulated world, which never reaches jsDelivr or GitHub: the
     panel shows the flags already on disk and the codes for the rest."""
     raise OSError(f"offline: {url}")
+
+
+# The built-in provider list in the simulated world: example providers only.
+EXAMPLE_PROVIDER_LOGO = "https://panel.example.com/api/v1/app/logos/site/logo"
+EXAMPLE_PROVIDERS = {
+    "providers": [
+        {"name": "示例云", "url": "https://panel.example.com", "logo": EXAMPLE_PROVIDER_LOGO},
+        {"name": "示例服务商 A", "url": "https://a.example.net"},
+        {"name": "Example Networks", "url": "https://example.org"},
+    ]
+}
+EXAMPLE_LOGO = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><rect width="28" height="28" rx="7" fill="#4f6bed"/><circle cx="14" cy="14" r="6" fill="none" stroke="#fff" stroke-width="3"/></svg>'
+
+
+class SimulatedProviderList:
+    """GETs of the built-in provider list (models/provider/directory.py): ``document``
+    (EXAMPLE_PROVIDERS) from any source and EXAMPLE_LOGO from its logo's address. Clear
+    ``ready`` to hold every GET until it is set again; set ``error`` to make them fail."""
+
+    def __init__(self) -> None:
+        self.document: dict[str, Any] = EXAMPLE_PROVIDERS
+        self.ready = threading.Event()
+        self.ready.set()
+        self.error: Exception | None = None
+        self.asked: list[str] = []
+
+    async def __call__(self, url: str, limit: int) -> bytes:
+        self.asked.append(url)
+        while not self.ready.is_set():
+            await asyncio.sleep(0.02)
+        if self.error is not None:
+            raise self.error
+        if url == EXAMPLE_PROVIDER_LOGO:
+            return EXAMPLE_LOGO
+        return json.dumps(self.document).encode()
 
 
 class SimulatedFetcher:

@@ -278,8 +278,8 @@ v1 只做原生登录（D56）：
 ### 7.1 侧栏
 
 侧栏依次是首页、规则、活动、账号、订阅，设置在底部（`ShellViewModel.PAGES`，页面 id `accounts`）。「账号」一直列出：
-没有账户时它就是登录服务商的地方。退出了最后一个服务商，窗口留在账号页，页面换成登录的步骤，焦点交给第一步的
-「服务商地址」。
+没有账户时它就是登录服务商的地方。退出了最后一个服务商，窗口留在账号页，页面换成登录的步骤，焦点交给第一步：
+服务商列表（获取中时是「手动输入服务商地址」），列表获取不到时是「服务商地址」。
 
 ### 7.2 订阅页
 
@@ -294,10 +294,20 @@ v1 只做原生登录（D56）：
 
 `components/ProviderSignInSteps.qml`，在账号页上，不弹对话框：没有账户时它们就是整页的内容；有账户时在各账户下面，
 「添加服务商」打开它们。`ProviderSignInViewModel` 管流程：`open(address)`（重新登录…、`openweir://provider`）开始或
-更新流程并发 `openRequested`，组合层据此切到账号页；`start()` 是页面自己开始的流程（添加服务商，或没有账户时在
-第一步按「继续」），不切页面。
+更新流程并发 `openRequested`，组合层据此切到账号页；`start()` 是「添加服务商」开始的流程，不切页面；没有账户时
+第一步在流程之外就显示，选一个服务商或按「验证服务商」才开始流程。
 
-1. **地址**：标题「登录服务商」，「服务商地址」输入框，默认按钮「继续」探测。
+1. **选服务商或填地址**：标题「登录服务商」。
+   - 先是内置服务商列表（7.3.1 节）：上面是搜索框「搜索服务商名称或地址」，边输入边按名称和主机筛选，不区分大小写，
+     没有匹配时列表里写「没有匹配的服务商」；每行是服务商的标志（没有或画不出时是名称首字）、名称和主机。点一行或
+     在列表上按 Enter、空格，就把它的地址填进「服务商地址」并探测，和手动填写后按「验证服务商」相同。已经登录过的
+     服务商（地址与某个账户相同）这一行变淡、写「已添加」，不能选。
+   - 列表下面是「手动输入服务商地址」：换成「服务商地址」输入框（说明「服务商的网站或面板地址」）、链接「从服务商
+     列表选择」和默认按钮「验证服务商」（进行中写「验证中…」）。列表获取中也能用。下面一行写「没有账号也能用：」和
+     链接「从链接导入订阅」，结束流程（如有），切到订阅页并打开链接导入表单。
+   - 列表获取中：300 ms 后显示三行骨架，下面写「正在获取服务商列表…」，搜索框禁用。获取不到：不显示列表，换成
+     `warning` 的提示条「服务商列表暂时获取不到」「可以直接填写服务商地址」和「重试」，下面直接是「服务商地址」输入框和
+     「验证服务商」。
 2. **登录**：标题「登录「示例服务商」」（站点名），下面一行主机名。两种方式都可用时上面是分段控件「密码 / 邮箱验证码」。
    - 密码：「邮箱」（启用用户名时写「邮箱或用户名」）和「密码」，默认按钮「登录」；
    - 邮箱验证码：「邮箱」和「发送验证码」；发出后出现「验证码」（`otpLength` 位）和默认按钮「登录」，60 秒内
@@ -318,8 +328,29 @@ v1 只做原生登录（D56）：
 - 输入错误和请求失败用 `input-error` 写在相关输入框下面。进行中控件禁用，默认按钮写「正在登录…」等；Esc 和「取消」
   结束流程，进行中的请求的结果丢弃。步骤收起时焦点回到打开它们的控件（「添加服务商」「重新登录…」或菜单的按钮），
   没有就到「添加服务商」。没有账户时第 1 步没有「取消」，之后的步骤取消后回到第 1 步。
-- `openweir://provider?url=…` 显示窗口、切到账号页、打开登录的步骤，地址已填好，停在第 1 步，焦点在「继续」上；不自动
-  登录。流程已经在第 1 步时只更新地址，在之后的步骤时忽略。
+- `openweir://provider?url=…` 显示窗口、切到账号页、打开登录的步骤，跳过列表，地址已填进「服务商地址」，焦点在
+  「验证服务商」上；不自动登录。流程已经在第 1 步时只更新地址，在之后的步骤时忽略。
+
+#### 7.3.1 内置服务商列表
+
+`models/provider/directory.py`，与路由器插件读的是同一份列表、同样的读法（openwrt 的 `cmd/openweird/providers.go`）。
+
+- **来源**：openweir/assets 仓库的 `providers.json`，`{"providers": [{"name", "url", "logo"}]}`，按数组顺序显示。先取
+  GitHub（`raw.githubusercontent.com/openweir/assets/main/providers.json`），失败依次换 jsDelivr 的 CDN
+  `cdn.jsdmirror.com`、`cdn.jsdmirror.cn`、`fastly.jsdelivr.net`、`gcore.jsdelivr.net`、`cdn.jsdelivr.net`
+  （`/gh/openweir/assets@main/providers.json`），从上次成功的来源开始（`models/mirror.py`），成功的来源记在用户数据
+  目录的 `providers/source`。不经 GitHub 加速前缀：这份列表决定邮箱和密码发往哪里，加速前缀能改写它。
+- **请求**：由界面以当前用户身份发出，跟随系统代理设置，与服务商的请求相同；不跟随重定向，每个来源 8 秒，只接受
+  64 KiB 以内的 HTTP 200。
+- **校验**：1 到 64 项；`name` 去掉首尾空白后是 1 到 64 个可打印字符；`url` 是 https 的 origin（可带端口，不带
+  路径、查询、片段和用户信息），不超过 256 字节，按 `origin(address)` 规范化，同一个 origin 只取第一项；`logo` 可选，
+  不是 512 字节以内的 https 地址就当作没有。整份不合格就换下一个来源，全都不行就是获取失败。
+- **何时获取**：「添加服务商」开始流程时、没有账户时第一步显示时、按「重试」或「从服务商列表选择」而手上没有列表时。
+  一次只取一份；已经有列表时先显示它，新的到了再换，新的取不到就留着旧的。「已添加」按账户的地址判断，登录成功
+  后立刻更新。
+- **标志**：从服务商自己的站点取（只取列表里的地址，不跟随重定向，256 KiB 以内），每次运行取一次，存在用户数据目录的
+  `providers/logos/`；只接受 PNG、WebP 和只画图形的 SVG（与地区旗帜同样的检查，`models/svg.py`）。取不到时用上次存下
+  的，没有就显示名称首字。
 
 ### 7.4 账号页
 
@@ -463,6 +494,7 @@ v1 只做原生登录（D56）：
 | `models/provider/sync.py`、`models/library/accounts.py` | `AccountsService` 的实现，即 `ProfileLibrary.accounts` |
 | `models/backup.py`、`diagnostics.py` | 快照 v2、诊断 |
 | `viewmodels/provider_sign_in.py`、`ui/components/ProviderSignInSteps.qml`、`desktop/links.py` | 登录的步骤、`openweir://provider` |
+| `models/provider/directory.py`、`models/mirror.py`、`ui/components/ProviderList.qml` | 内置服务商列表和它的标志（7.3.1 节） |
 | `viewmodels/account.py`、`ui/pages/AccountsPage.qml`、`viewmodels/shell.py` | 账号页和侧栏 |
 | `viewmodels/profiles.py`、`ui/pages/ProfilesPage.qml`、`ui/components/SubscriptionList.qml`、`SubscriptionDialogs.qml`、`viewmodels/feedback.py` | 订阅页、订阅的行和菜单（订阅页和账号页共用）、错误文字 |
 | `viewmodels/provider_text.py` | 订阅和账户状态的文字（5.5 节），登录的步骤、订阅行和账号页共用 |

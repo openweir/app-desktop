@@ -228,6 +228,7 @@ QtObject {
     readonly property int tileHeight: 20  // spacing.tile-height
     readonly property int flagSize: 18  // spacing.flag-size
     readonly property int logoSize: 34  // spacing.logo-size
+    readonly property int markSize: 28  // spacing.mark-size
     readonly property int rowSingle: 40  // spacing.row-single
     readonly property int rowDouble: 48  // spacing.row-double
     readonly property int rowHeader: 32  // spacing.row-header

@@ -33,6 +33,7 @@ QtObject {
         "warning": "M12 4l9 16H3zM12 10v4M12 17h.01",
         "plus": "M12 5v14M5 12h14",
         "copy": "M9 9h11v11H9zM5 15V4h11",
+        "pencil": "M4 20h4L19 9l-4-4L4 16z",
         "download": "M12 4v11M7 10l5 5 5-5M5 20h14",
         "wallet": "M4 7h15v13H4zM4 7l12-4v4M15 13h2",
         "receipt": "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",

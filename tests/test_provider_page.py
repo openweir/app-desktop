@@ -263,7 +263,7 @@ def test_a_provider_row_has_the_accounts_menu(
     pick(qtbot, loaded, "重新登录…")
     qtbot.waitUntil(lambda: sign_in_vm.property("active"))
     assert sign_in_vm.property("address") == provider.base
-    qtbot.waitUntil(lambda: loaded.focused_text() == "继续")
+    qtbot.waitUntil(lambda: loaded.focused_text() == "验证服务商")
     loaded.key(qtbot, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: loaded.focused() is pro)
     assert loaded.warnings == []
@@ -276,6 +276,11 @@ def test_signing_out_from_a_row_moves_the_focus_off_the_rows_that_go(
 ) -> None:
     view_models = loaded.view_models
     profiles = view_models.profiles
+    # The provider list failed already, as when the page showed its steps before the account
+    # was read: the steps fetch it again as they come back.
+    listing = view_models.provider_sign_in
+    listing.loadProviders()
+    qtbot.waitUntil(lambda: listing.property("providersState") == "failed")
     sign_in(qtbot, view_models, provider)
     show_accounts(qtbot, loaded)
     qtbot.waitUntil(lambda: len(profiles.property("model").rows) == 5)
@@ -302,6 +307,8 @@ def test_signing_out_from_a_row_moves_the_focus_off_the_rows_that_go(
     # sign-in steps the page is now.
     qtbot.waitUntil(lambda: len(profiles.property("model").rows) == 3)
     qtbot.waitUntil(lambda: not view_models.account.property("hasAccounts"))
-    qtbot.waitUntil(lambda: loaded.focused().property("placeholderText") == "https://example.com")
+    qtbot.waitUntil(
+        lambda: loaded.focused().property("placeholderText") == "https://panel.example.com"
+    )
     assert view_models.shell.property("currentPage") == "accounts"
     assert loaded.warnings == []

@@ -240,7 +240,7 @@ class _Response:
     body: bytes = field(repr=False)
 
 
-class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+class RefuseRedirects(urllib.request.HTTPRedirectHandler):
     """Hands every 3xx back as the answer (urllib then raises it as an HTTPError)."""
 
     def http_error_302(  # type: ignore[override]
@@ -267,7 +267,7 @@ def _send(call: _Call) -> _Response:
         for name, value in call.private:
             request.add_unredirected_header(name, value)
         # No cookie processor: nothing is kept between requests.
-        opener = urllib.request.build_opener(_RefuseRedirects())
+        opener = urllib.request.build_opener(RefuseRedirects())
         with opener.open(request, timeout=call.timeout_s) as response:
             length = getattr(response, "length", None)
             body = response.read(call.limit + 1)

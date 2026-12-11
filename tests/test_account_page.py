@@ -260,6 +260,11 @@ def test_without_an_account_the_page_is_the_sign_in_steps(qtbot: QtBot, signed_o
         page, lambda i: accessible(i).role == Role.Heading and i.property("text") == "登录服务商"
     )
     assert heading is not None
+    # This window has no provider list (it reaches no network): once the list has failed, the
+    # first step is the address field under the failure's notice.
+    sign_in = view_models.provider_sign_in
+    qtbot.waitUntil(lambda: prop(sign_in, "providersState") == "failed", timeout=WAIT)
+    qtbot.waitUntil(lambda: find(page, lambda i: kind(i) == "Banner") is not None, timeout=WAIT)
     field = find(page, lambda i: kind(i) == "AppTextField")
     assert field is not None
     assert accessible(field).name == "服务商地址"
@@ -488,7 +493,7 @@ def test_an_account_to_sign_in_again_keeps_its_data_and_offers_the_way_back(
     assert shown.signInText == "需要重新登录"
     assert not shown.canSetAutoRenew
 
-    # 重新登录…: the steps open on the page, on the provider's address, 继续 focused; Esc puts
+    # 重新登录…: the steps open on the page, on the provider's address, 验证服务商 focused; Esc puts
     # them away and gives the focus back.
     again = button(page, "重新登录…")
     again.forceActiveFocus(Qt.FocusReason.TabFocusReason)
@@ -497,7 +502,7 @@ def test_an_account_to_sign_in_again_keeps_its_data_and_offers_the_way_back(
     qtbot.waitUntil(lambda: prop(sign_in, "active"), timeout=WAIT)
     assert prop(sign_in, "address") == provider.base
     qtbot.waitUntil(lambda: steps_shown(page), timeout=WAIT)
-    qtbot.waitUntil(lambda: window.focused_text() == "继续", timeout=WAIT)
+    qtbot.waitUntil(lambda: window.focused_text() == "验证服务商", timeout=WAIT)
     assert prop(view_models.shell, "currentPage") == "accounts"
     window.key(qtbot, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: window.focused() is again, timeout=WAIT)

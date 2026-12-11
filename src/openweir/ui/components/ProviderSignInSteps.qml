@@ -4,10 +4,14 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import OpenWeir
+// After QtQuick.Controls, whose own SearchField (Qt 6.10) would hide this directory's.
+import "."
 
 // Signing in to an OpenWeir provider, in place on the 账号 page (DESIGN.md "服务商登录",
 // docs/accounts.md §7.3): one step at a time, which ProviderSignInViewModel decides, under a
-// heading that says what the step does, in a group with its buttons at the bottom. Errors go
+// heading that says what the step does, in a group with its buttons at the bottom. The first
+// step offers the built-in providers, and the address field in their place on request, when
+// the list cannot be had, or for an address given. Errors go
 // under the field they belong to, and into its description; what no field caused goes above
 // the buttons. While a request runs, fields and buttons wait and Esc still cancels, which
 // drops its answer. Enter runs the focused button, or the step's default one. A focus scope:
@@ -24,10 +28,15 @@ FocusScope {
     readonly property bool emailCode: signIn.method === "email_code"
     readonly property bool webOnly: signIn.unavailable !== ""
     readonly property bool canCancel: cancellable || step !== "address"
-    // Opened with the address filled in (an openweir://provider link, 重新登录…): 继续 has the
-    // focus, so the user checks the address and goes on (docs/accounts.md §7.3).
+    readonly property bool manual: signIn.manual
+    readonly property string listState: signIn.providersState
+    // The first step's address field: typed by hand, or the list could not be had.
+    readonly property bool fieldShown: step === "address" && (manual || listState === "failed")
+    readonly property bool listShown: step === "address" && !fieldShown
+    // Opened with the address filled in (an openweir://provider link, 重新登录…): 验证服务商 has
+    // the focus, so the user checks the address and goes on (docs/accounts.md §7.3).
     property bool startOnContinue: false
-    readonly property T.AbstractButton defaultButton: step === "address" ? continueButton
+    readonly property T.AbstractButton defaultButton: step === "address" ? (fieldShown ? continueButton : null)
         : step === "sign_in" ? (webOnly ? linkImportButton : signInButton)
         : step === "two_factor" ? verifyButton
         : step === "replace" ? cancelButton
@@ -37,6 +46,7 @@ FocusScope {
     // the focus goes to the step.
     function open() {
         addressField.text = signIn.address
+        searchField.text = signIn.providerQuery
         startOnContinue = signIn.address !== ""
         for (const field of [identifierField, passwordField, emailField, codeField, twoFactorField])
             field.clear()
@@ -45,8 +55,6 @@ FocusScope {
 
     function submit() {
         if (step === "address") {
-            // With no account, the first step shows before any flow does.
-            signIn.start()
             signIn.submitAddress(addressField.text)
         } else if (step === "sign_in" && emailCode) {
             signIn.signInEmailCode(emailField.text, codeField.text)
@@ -61,15 +69,30 @@ FocusScope {
         const button = focused as T.AbstractButton
         if (button && button.enabled && Focus.within(button, steps))
             button.click()
-        else if (defaultButton.enabled)
+        else if (defaultButton?.enabled)
             defaultButton.click()
+    }
+
+    // A provider of the list: the address field shows its origin while it is probed.
+    function choose(origin: string) {
+        addressField.text = origin
+        startOnContinue = false
+        signIn.chooseProvider(origin)
+    }
+
+    // The steps show the list by themselves, with no flow (no account): it is fetched now.
+    function showList() {
+        if (visible && !signIn.active && step === "address")
+            signIn.loadProviders()
     }
 
     // The control a step starts on: a field with an error first, then the one to fill in.
     function stepFocus(): Item {
         switch (step) {
         case "address":
-            return startOnContinue && signIn.addressError === "" ? continueButton : addressField
+            if (fieldShown)
+                return startOnContinue && signIn.addressError === "" ? continueButton : addressField
+            return providerList.choosable ? providerList : manualButton
         case "sign_in":
             if (webOnly)
                 return linkImportButton
@@ -106,6 +129,14 @@ FocusScope {
             picker.reveal(picker.selectedIndex())
     }
 
+    // Focus on the steps themselves, as a dialog gives it back to them, or left with a control
+    // that went, goes on to the step's control.
+    function settleFocus() {
+        const focused = Window.activeFocusItem
+        if (focused === steps || (Focus.within(focused, steps) && !focused.visible))
+            focusStep()
+    }
+
     function pickMethod(method: string) {
         // The email typed to sign in with a password is the one to send a code to.
         if (method === "email_code" && emailField.text === "" && identifierField.text.indexOf("@") > 0)
@@ -127,10 +158,41 @@ FocusScope {
         if (!busy)
             Qt.callLater(focusStep)
     }
+    onManualChanged: Qt.callLater(focusStep)
+    onActiveFocusChanged: {
+        if (activeFocus)
+            settling.restart()
+    }
+    onListStateChanged: listed.restart()
+    onVisibleChanged: showList()
+    Component.onCompleted: showList()
     Keys.onEscapePressed: event => {
         event.accepted = canCancel
         if (canCancel)
             signIn.cancel()
+    }
+
+    // Once what changed is laid out; unlike Qt.callLater, these go with the steps, as the window
+    // lets its pages go.
+    Timer {
+        id: settling
+
+        interval: 0
+        onTriggered: steps.settleFocus()
+    }
+
+    // The list arrived: the focus the steps put on 手动输入服务商地址 while it loaded moves to it.
+    // It could not be had: focus on what went goes to the address field.
+    Timer {
+        id: listed
+
+        interval: 0
+        onTriggered: {
+            if (steps.Window.activeFocusItem === manualButton && providerList.choosable)
+                steps.focusStep()
+            else
+                steps.settleFocus()
+        }
     }
 
     Connections {
@@ -171,10 +233,148 @@ FocusScope {
                 Keys.onReturnPressed: steps.activate(Window.activeFocusItem)
                 Keys.onEnterPressed: steps.activate(Window.activeFocusItem)
 
-                // 1 服务商地址
+                // 1 the built-in providers: search, the list, and the way to type an address.
+                SearchField {
+                    id: searchField
+
+                    Layout.fillWidth: true
+                    visible: steps.listShown
+                    enabled: steps.listState === "ready"
+                    placeholderText: qsTr("搜索服务商名称或地址")
+                    onTextEdited: steps.signIn.setProviderQuery(text)
+                    onAccepted: providerList.choose()
+                    Keys.onDownPressed: providerList.forceActiveFocus(Qt.TabFocusReason)
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: steps.listShown
+                    spacing: Theme.space2
+
+                    ProviderList {
+                        id: providerList
+
+                        Layout.fillWidth: true
+                        rows: steps.signIn.providers
+                        loading: steps.listState === "loading"
+                        emptyText: qsTr("没有匹配的服务商")
+                        onChosen: origin => steps.choose(origin)
+                    }
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: providerList.loading
+                        spacing: 6
+
+                        BusyIndicator {
+                            Layout.preferredWidth: 14
+                            Layout.preferredHeight: 14
+                            padding: 0
+                            running: parent.visible && !Motion.reduced
+                            palette.dark: Theme.textMuted
+                        }
+
+                        UiText {
+                            text: qsTr("正在获取服务商列表…")
+                            role: Theme.type.caption
+                            color: Theme.textMuted
+                        }
+                    }
+                }
+
+                // 手动输入服务商地址: a row of its own, under the list.
+                AbstractButton {
+                    id: manualButton
+
+                    Layout.fillWidth: true
+                    visible: steps.listShown
+                    implicitHeight: Theme.rowSingle
+                    leftPadding: Theme.space3
+                    rightPadding: Theme.space3
+                    text: qsTr("手动输入服务商地址")
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text
+                    onClicked: steps.signIn.enterAddress()
+
+                    contentItem: RowLayout {
+                        spacing: Theme.space3
+
+                        Rectangle {
+                            implicitWidth: Theme.markSize
+                            implicitHeight: Theme.markSize
+                            radius: Theme.radiusSm
+                            color: Theme.tile
+
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "pencil"
+                                size: 14
+                                color: Theme.textSecondary
+                            }
+                        }
+
+                        UiText {
+                            Layout.fillWidth: true
+                            text: manualButton.text
+                            role: Theme.type.labelMd
+                            elide: Text.ElideRight
+                        }
+
+                        Icon {
+                            name: "chevron"
+                            size: 13
+                            color: Theme.textTertiary
+                        }
+                    }
+
+                    background: Rectangle {
+                        radius: Theme.radiusSm
+                        color: manualButton.hovered ? Theme.surfaceSubtle : Theme.surface
+                        border.width: 1
+                        border.color: Theme.border
+
+                        FocusRing {
+                            targetRadius: Theme.radiusSm
+                            visible: manualButton.visualFocus
+                        }
+                    }
+                }
+
+                // Subscription links need no account: the subscriptions page takes them.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: steps.listShown && steps.listState === "ready"
+                    spacing: 0
+
+                    UiText {
+                        text: qsTr("没有账号也能用：")
+                        role: Theme.type.caption
+                        color: Theme.textMuted
+                    }
+
+                    LinkButton {
+                        text: qsTr("从链接导入订阅")
+                        role: Theme.type.caption
+                        onClicked: steps.signIn.importFromLink()
+                    }
+                }
+
+                // The list could not be had: the address field is the way on, so a warning only.
+                Banner {
+                    Layout.fillWidth: true
+                    visible: steps.step === "address" && !steps.manual && steps.listState === "failed"
+                    tone: "warning"
+                    title: qsTr("服务商列表暂时获取不到")
+                    text: qsTr("可以直接填写服务商地址")
+                    actionText: qsTr("重试")
+                    onActionTriggered: steps.signIn.loadProviders()
+                }
+
+                // 服务商地址, typed by hand.
                 Field {
-                    visible: steps.step === "address"
+                    visible: steps.fieldShown
                     label: qsTr("服务商地址")
+                    help: qsTr("服务商的网站或面板地址")
                     error: steps.signIn.addressError
 
                     AppTextField {
@@ -182,13 +382,20 @@ FocusScope {
 
                         Layout.fillWidth: true
                         enabled: !steps.busy
-                        placeholderText: "https://example.com"
+                        placeholderText: "https://panel.example.com"
                         inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
                         error: steps.signIn.addressError !== ""
                         Accessible.name: qsTr("服务商地址")
-                        Accessible.description: steps.signIn.addressError
+                        Accessible.description: steps.signIn.addressError || qsTr("服务商的网站或面板地址")
                         onTextEdited: steps.startOnContinue = false
                     }
+                }
+
+                LinkButton {
+                    visible: steps.step === "address" && steps.manual
+                    enabled: !steps.busy
+                    text: qsTr("从服务商列表选择")
+                    onClicked: steps.signIn.listProviders()
                 }
 
                 // 2 登录「示例服务商」
@@ -570,9 +777,11 @@ FocusScope {
 
                 // 上一步 apart at the left end; the others at the right, in the platform's order
                 // (DESIGN.md "对话框").
+                // None on the list with no account: nothing to put the steps away with.
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.space1
+                    visible: !steps.listShown || steps.canCancel
                     spacing: Theme.space2
 
                     AppButton {
@@ -617,8 +826,8 @@ FocusScope {
                         AppButton {
                             id: continueButton
 
-                            text: steps.busy ? qsTr("正在检查…") : qsTr("继续")
-                            visible: steps.step === "address"
+                            text: steps.busy ? qsTr("验证中…") : qsTr("验证服务商")
+                            visible: steps.fieldShown
                             variant: "primary"
                             enabled: !steps.busy && addressField.text.trim() !== ""
                             onClicked: steps.submit()
@@ -690,11 +899,12 @@ FocusScope {
     }
 
     // A labelled field (DESIGN.md "条件编辑表单"): the label 6px above the control, the error
-    // under it in input-error.
+    // under it in input-error, in place of what the field takes, if that is said.
     component Field: ColumnLayout {
         id: field
 
         property string label
+        property string help
         property string error
         default property alias control: holder.data
 
@@ -720,6 +930,15 @@ FocusScope {
             text: field.error
             role: Theme.type.caption
             color: Theme.dangerText
+            wrapMode: Text.Wrap
+        }
+
+        UiText {
+            Layout.fillWidth: true
+            visible: field.error === "" && text !== ""
+            text: field.help
+            role: Theme.type.caption
+            color: Theme.textSecondary
             wrapMode: Text.Wrap
         }
     }
