@@ -1,11 +1,14 @@
 """QML static validation and generated theme/accessibility constraints."""
 
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 
+import PySide6
 import pytest
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 
+from scripts import build_app, build_linux, build_windows
 from scripts.gen_theme import DESIGN_MD, THEME_QML, color_modes, frontmatter, render
 from scripts.qmllint import check
 from tests.support.window import Loaded, every_item, kind
@@ -102,6 +105,35 @@ def test_qml_passes_qmllint() -> None:
     unexpected, stale = check()
     assert [str(finding) for finding in unexpected] == []
     assert stale == []
+
+
+def test_the_builds_ship_every_qml_module_the_ui_imports() -> None:
+    """The builds take Qt's QML modules, less those they leave out; one the UI imports left out
+    breaks the installed app only. Each module's directory, and its library as Qt names it on
+    each platform, from the module's name."""
+    ui = Path(__file__).resolve().parents[1] / "src/openweir/ui"
+    imports = {
+        module
+        for path in ui.rglob("*.qml")
+        for module in re.findall(r"^import ([A-Z][\w.]*)", path.read_text(encoding="utf-8"), re.M)
+    }
+    package = Path(PySide6.__file__).resolve().parent
+    qml = package / "qml" if (package / "qml").is_dir() else package / "Qt" / "qml"
+    modules = sorted(m for m in imports if (qml / m.replace(".", "/") / "qmldir").is_file())
+    assert {"QtQuick", "QtQuick.Shapes"} <= set(modules)
+    for excluded in (build_app.EXCLUDED, build_windows.EXCLUDED, build_linux.EXCLUDED):
+        for module in modules:
+            directory = module.replace(".", "/")
+            library = module.replace(".", "").removeprefix("Qt")
+            paths = (
+                f"PySide6/Qt/qml/{directory}/qmldir",
+                f"PySide6/qml/{directory}/qmldir",
+                f"PySide6/Qt/lib/Qt{library}.framework/Versions/A/Qt{library}",
+                f"PySide6/Qt6{library}.dll",
+                f"PySide6/Qt/lib/libQt6{library}.so.6",
+            )
+            left_out = [(path, p) for path in paths for p in excluded if fnmatchcase(path, p)]
+            assert left_out == [], module
 
 
 def test_components_see_their_own_search_field() -> None:
