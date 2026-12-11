@@ -217,6 +217,7 @@ QtObject {
     readonly property int railTopMacos: 40  // spacing.rail-top-macos
     readonly property int railTopWindows: 14  // spacing.rail-top-windows
     readonly property int railTopLinux: 14  // spacing.rail-top-linux
+    readonly property int railMark: 36  // spacing.rail-mark
     readonly property int controlSm: 22  // spacing.control-sm
     readonly property int controlMd: 28  // spacing.control-md
     readonly property int controlLg: 32  // spacing.control-lg
@@ -227,7 +228,7 @@ QtObject {
     readonly property int tileWidth: 28  // spacing.tile-width
     readonly property int tileHeight: 20  // spacing.tile-height
     readonly property int flagSize: 18  // spacing.flag-size
-    readonly property int logoSize: 34  // spacing.logo-size
+    readonly property int logoSize: 29  // spacing.logo-size
     readonly property int markSize: 28  // spacing.mark-size
     readonly property int rowSingle: 40  // spacing.row-single
     readonly property int rowDouble: 48  // spacing.row-double

@@ -38,8 +38,8 @@ Rectangle {
         id: column
 
         anchors.fill: parent
-        // macOS: the first page clears the traffic lights, which the system places in the
-        // title bar the safe area covers. Windows and Linux: the rail starts below a title bar.
+        // macOS: the mark clears the traffic lights, which the system places in the title bar
+        // the safe area covers. Windows and Linux: the rail starts below a title bar.
         anchors.topMargin: {
             if (!TitleBand.mac)
                 return TitleBand.linux ? Theme.railTopLinux : Theme.railTopWindows
@@ -50,6 +50,23 @@ Rectangle {
         spacing: Theme.space1
         Accessible.role: Accessible.PageTabList
         Accessible.name: qsTr("页面")
+
+        // Windows' title row has the mark already. It fills 16.5 of the icon grid's 24 units.
+        Item {
+            visible: !TitleBand.windows
+            Layout.alignment: Qt.AlignHCenter
+            Layout.bottomMargin: Theme.space2
+            implicitWidth: Theme.railMark
+            implicitHeight: Theme.railMark
+            Accessible.ignored: true
+
+            Icon {
+                anchors.centerIn: parent
+                name: "mark"
+                size: Theme.railMark * 24 / 16.53
+                color: Theme.text
+            }
+        }
 
         Repeater {
             id: tabs

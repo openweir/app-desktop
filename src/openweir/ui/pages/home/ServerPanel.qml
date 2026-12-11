@@ -110,11 +110,10 @@ Rectangle {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Theme.logoSize
                     spacing: 10
 
-                    // The OpenWeir mark, bare and as tall as the two lines beside it. The mark
-                    // fills 16.5 of the icon grid's 24 units.
+                    // The OpenWeir mark, bare and as tall as the words of the two lines beside
+                    // it. The mark fills 16.5 of the icon grid's 24 units.
                     Item {
                         implicitWidth: Theme.logoSize
                         implicitHeight: Theme.logoSize

@@ -244,6 +244,7 @@ spacing:
   rail-top-macos: 40px
   rail-top-windows: 14px
   rail-top-linux: 14px
+  rail-mark: 36px
   control-sm: 22px
   control-md: 28px
   control-lg: 32px
@@ -254,7 +255,7 @@ spacing:
   tile-width: 28px
   tile-height: 20px
   flag-size: 18px
-  logo-size: 34px
+  logo-size: 29px
   mark-size: 28px
   row-single: 40px
   row-double: 48px
@@ -835,9 +836,9 @@ OpenWeir 是 macOS、Windows 与 Linux 上的 mihomo 图形客户端，界面用
 
 - **整体结构**：左边是浮起的窄侧栏，右边是页面。侧栏宽 `rail-width` 76px，四周离窗口边 `rail-margin` 8px，圆角 `xl` 14px，底色 `sidebar`，0.5px `sidebar-line` 描边。首页在侧栏右侧是服务器面板和地图（见「首页」）；其他页面是标题栏加内容区，内容区左右内边距 `page-x` 20px，下 `page-bottom` 20px，分组之间相隔 12px。
 - **顶部区域**：页面最上面 `titlebar-height` 52px 是标题带，页面标题栏就在里面，没有单独的标题栏底色或分隔线；Windows 在它上面多一行标题行（见下）。
-  - **macOS**：没有标题行。系统的红绿灯在侧栏顶部，由系统绘制和定位；侧栏第一个页面离窗口上沿 `rail-top-macos` 40px，让出红绿灯。红绿灯的位置以窗口的安全边距为准，不写死。
-  - **Windows**：侧栏和页面上方是 `windows-titlebar-height` 48px 的标题行，与窗口同底色：左边 16px 处是 16px 的 OpenWeir 标记，隔 12px 是应用名（`body-sm`、`text`）；右上角是三个按钮，各宽 `caption-button-width` 46px、高 `caption-button-height` 32px，贴着窗口上沿，从右到左依次是关闭、最大化（窗口最大化时换成"还原"图形）、最小化；图形是 10px 的 1px 线条，颜色 `text`。悬停底色 `caption-hover`，按下 `caption-pressed`；关闭按钮悬停时底色 `caption-close`、图形改白。侧栏从标题行下面开始，第一个页面离侧栏上沿 `rail-top-windows` 14px。
-  - **Linux**：用系统的标题栏和窗口按钮（窗口管理器画的服务端装饰；GNOME 的 Wayland 会话里由 Qt 的装饰插件画，有 Adwaita 插件时用它，随系统深浅切换）。不画自己的三个按钮，标题带在系统标题栏下面；侧栏第一个页面离上沿 `rail-top-linux` 14px。
+  - **macOS**：没有标题行。系统的红绿灯在侧栏顶部，由系统绘制和定位，侧栏里的东西不和它重叠：OpenWeir 标记离窗口上沿 `rail-top-macos` 40px，让出红绿灯，下面才是第一个页面（见「侧栏导航」）。红绿灯的位置以窗口的安全边距为准，不写死。
+  - **Windows**：侧栏和页面上方是 `windows-titlebar-height` 48px 的标题行，与窗口同底色：左边 16px 处是 16px 的 OpenWeir 标记，隔 12px 是应用名（`body-sm`、`text`）；右上角是三个按钮，各宽 `caption-button-width` 46px、高 `caption-button-height` 32px，贴着窗口上沿，从右到左依次是关闭、最大化（窗口最大化时换成"还原"图形）、最小化；图形是 10px 的 1px 线条，颜色 `text`。悬停底色 `caption-hover`，按下 `caption-pressed`；关闭按钮悬停时底色 `caption-close`、图形改白。侧栏从标题行下面开始，第一个页面离侧栏上沿 `rail-top-windows` 14px；标题行里已经有 OpenWeir 标记，侧栏里不再放。
+  - **Linux**：用系统的标题栏和窗口按钮（窗口管理器画的服务端装饰；GNOME 的 Wayland 会话里由 Qt 的装饰插件画，有 Adwaita 插件时用它，随系统深浅切换）。不画自己的三个按钮，标题带在系统标题栏下面；侧栏的 OpenWeir 标记离上沿 `rail-top-linux` 14px，下面是第一个页面。
   - **拖动**：标题带里没有控件的地方都能拖动窗口，包括页面标题栏的空白处、侧栏顶部、首页服务器面板顶部的空白处和地图上方的状态区；双击按系统的设置缩放（macOS 遵循"连按窗口标题栏"）或最大化（Windows、Linux）。地图本身的拖动是平移地图，不移动窗口。Windows 上最大化按钮要让系统识别为最大化按钮，悬停时才会弹出贴靠布局；Alt+空格的窗口菜单照常可用。
   - 读屏：窗口标题仍是应用名，Windows 的三个按钮报作按钮，名称为"最小化""最大化"（或"还原"）"关闭"。
   - 键盘：Windows 上 Tab 在页面之后依次到达三个按钮，鼠标点击它们不移动焦点。按钮贴着窗口边缘，焦点环画在按钮内侧。
@@ -894,7 +895,7 @@ OpenWeir 是 macOS、Windows 与 Linux 上的 mihomo 图形客户端，界面用
 - **线宽**一律 1px；侧栏和浮层的外描边 0.5px，复选框 1.5px。
 - **图标**：线性图标，24 网格、1.8px 描边、圆角端点与拐角（与 Lucide 同一风格）。侧栏 19px，行内 13–16px。不使用填充图标、插画或 emoji；例外是实心的品牌标记和服务商的 Logo。侧栏六个页面的图标依次是盾牌（首页）、分支（规则）、心电线（活动）、人形（账号）、链环（订阅）、齿轮（设置）。地区用圆形的旗帜，旗帜还没有时用两个字母的代码块（见「地区旗帜」）。
 - **品牌标记**：OpenWeir 标记，来源是 assets 仓库的 `openweir.svg`（100 单位视框，无填充色），用法按 design 仓库的品牌规则。界面内只用不带底色的单色标记，颜色 `text`。`Icons.qml` 里是缩放到 24 网格的实心路径。应用图标是主色 `#365FF5` 底的圆角方块（圆角为边长的 22%）里白色的标记，macOS 按 1024 画布上 824 的网格留边。标记不加描边、阴影或渐变，最小 16px。所有尺寸由 `scripts/gen_icons.py` 生成，母版在 `ui/brand/`，`.icns`、`.ico` 在 `package/icons/`。
-- **标题旁的标记与 Logo**：OpenWeir 标记或服务商的 Logo 放在一个标题和一行说明旁边时（如服务器面板顶部的订阅行；账号页各节的标题行只有站点名和账户名，不放 Logo），不加描边、不垫方块，只有标记本身：正方形，和旁边两行文字合起来一样高，`logo-size` 34px（13px 标题加 11px 说明），垂直居中，与文字相隔 10px。OpenWeir 标记用 `text` 色，按图形本身算 34px（24 网格里图形只占 16.5）；服务商的 Logo 照原样显示；没有 Logo 的服务商用中性底色上的首字，它没有自己的形状，可以保留底色。
+- **标题旁的标记与 Logo**：OpenWeir 标记或服务商的 Logo 放在一个标题和一行说明旁边时（如服务器面板顶部的订阅行；账号页各节的标题行只有站点名和账户名，不放 Logo），不加描边、不垫方块，只有标记本身：正方形，和旁边两行文字的字一样高：从标题的字顶到说明的字底，`logo-size` 29px（13px 标题加 11px 说明，去掉两行各自的行距），垂直居中，与文字相隔 10px。OpenWeir 标记用 `text` 色，按图形本身算 29px（24 网格里图形只占 16.5）；服务商的 Logo 照原样显示；没有 Logo 的服务商用中性底色上的首字，它没有自己的形状，可以保留底色。
 
 ## Components
 
@@ -935,7 +936,7 @@ OpenWeir 是 macOS、Windows 与 Linux 上的 mihomo 图形客户端，界面用
   - 页面依次是首页、规则、活动、账号、订阅，设置在侧栏底部（英文 "Home"、"Rules"、"Activity"、"Accounts"、"Subscriptions"、"Settings"，侧栏上的短标签见「术语」）。「首页」是状态、节点和连接，「规则」决定流量怎么走，「活动」是连接和日志，「账号」是服务商账户：在这里登录，看订阅的状态，「订阅」只管外部订阅。
   - 「账号」一直列出：没有账户时它就是登录服务商的地方。退出了最后一个服务商，页面留在原处，换成登录的步骤。
   - 页面项 `rail-item`：62px 宽，上面是 19px 图标，下面 4px 处是 `label-xs` 标签，10px 圆角。默认没有底色，图标和标签 `text-secondary`；悬停底色 `sidebar-hover`、文字 `text`；当前项底色 `sidebar-current`、文字 `text`、图标 `accent`。
-  - 侧栏顶部是标题带的一部分，能拖动窗口；macOS 的红绿灯在它上面。服务的状态和版本在设置页「关于」里，侧栏不显示。
+  - 侧栏顶部是标题带的一部分，能拖动窗口；macOS 的红绿灯在它上面。macOS 和 Linux 的侧栏顶部是 OpenWeir 标记：不垫方块，按图形本身算 `rail-mark` 36px，`text` 色，居中，和第一个页面相隔 12px；它只是标识，不能点，不进读屏。Windows 的标记在标题行里。服务的状态和版本在设置页「关于」里，侧栏不显示。
 - **托盘图标**：
   - 图形是单色的 OpenWeir 标记（实心，没有细线，在 16–22px 的托盘尺寸下仍清楚）；导出为 32px 的 SVG，放在 `ui/tray/`，由 `scripts/gen_icons.py` 生成。
   - macOS 用模板图（黑色加不透明度），由系统按菜单栏外观着色。Windows 按任务栏的深浅各备一套：浅色任务栏用 `#0E0E0E`，深色任务栏用 `#EDEDED`（品牌规则的单色取值）。任务栏的深浅取系统的「默认 Windows 模式」，不取应用的外观，应用固定为深色时托盘图标也不跟着变。

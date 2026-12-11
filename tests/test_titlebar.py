@@ -60,9 +60,16 @@ CAPTION_BUTTON_HEIGHT = 32
 PAGE_X = 20
 HEADER_RIGHT = 16  # the header's inset from the page's right edge
 RAIL_MARGIN = 8
-# Where the rail starts, and its first page, from the window's top.
+RAIL_MARK = 36  # the OpenWeir mark at the rail's top, 12px above its first page
+# Where the rail starts, its mark (Windows' title row has it instead) and its first page, from
+# the window's top.
 RAIL_TOP = {MAC: RAIL_MARGIN, WINDOWS: WINDOWS_TITLEBAR_HEIGHT, LINUX: RAIL_MARGIN}
-FIRST_TAB_TOP = {MAC: 40, WINDOWS: WINDOWS_TITLEBAR_HEIGHT + 14, LINUX: RAIL_MARGIN + 14}
+MARK_TOP = {MAC: 40, LINUX: RAIL_MARGIN + 14}
+FIRST_TAB_TOP = {
+    MAC: MARK_TOP[MAC] + RAIL_MARK + 12,
+    WINDOWS: WINDOWS_TITLEBAR_HEIGHT + 14,
+    LINUX: MARK_TOP[LINUX] + RAIL_MARK + 12,
+}
 HWND = 0x1234
 HTLEFT = 10
 ALT = 1 << 29
@@ -388,11 +395,24 @@ def test_the_band_lays_out_as_designed(qtbot: QtBot, style: str, loaded: Loaded)
     assert header.right() == window.width() - PAGE_X
     assert page_header.property("rowWidth") == header.width() + PAGE_X - HEADER_RIGHT
 
-    # The rail floats rail-margin from the window's edges, below Windows' title row, and its
-    # first page clears macOS's traffic lights.
-    rail = scene_rect(loaded.item(lambda i: kind(i) == "Sidebar"))
+    # The rail floats rail-margin from the window's edges, below Windows' title row; its mark
+    # clears macOS's traffic lights, and its pages follow the mark.
+    sidebar = loaded.item(lambda i: kind(i) == "Sidebar")
+    rail = scene_rect(sidebar)
     assert (rail.left(), rail.top()) == (RAIL_MARGIN, RAIL_TOP[style])
     assert rail.bottom() == window.height() - RAIL_MARGIN
+    marks = [
+        icon.parentItem()
+        for icon in find_all(sidebar, lambda i: kind(i) == "Icon" and i.property("name") == "mark")
+        if icon.parentItem().isVisible()
+    ]
+    if style == WINDOWS:
+        assert marks == []
+    else:
+        assert [(scene_rect(m).top(), scene_rect(m).height()) for m in marks] == [
+            (MARK_TOP[style], RAIL_MARK)
+        ]
+        assert scene_rect(marks[0]).center().x() == pytest.approx(rail.center().x(), abs=0.5)
     tabs = find_all(loaded.window.contentItem(), lambda i: kind(i) == "NavItem")
     assert min(scene_rect(t).top() for t in tabs) == FIRST_TAB_TOP[style]
 

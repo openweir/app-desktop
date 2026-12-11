@@ -239,7 +239,10 @@ def test_the_rail_and_the_caption_buttons_draw_their_shapes_anew(
     ]
     icons = [item for item in every_item(rail) if kind(item) == "Icon"]
     tabs = [item for item in every_item(rail) if kind(item) == "NavItem"]
-    assert len(icons) == len(tabs) == view_models.shell.property("pages").rowCount()  # one each
+    marks = [icon for icon in icons if icon.property("name") == "mark"]
+    pages = view_models.shell.property("pages").rowCount()
+    assert (len(marks), len(icons) - len(marks), len(tabs)) == (1, pages, pages)  # one each
+    icons = [icon for icon in icons if icon.isVisible()]  # Windows' mark is in its title row
     if style == WINDOWS:
         icons += buttons.childItems()
         icons += [item for item in every_item(title_row) if kind(item) == "Icon"]  # the mark

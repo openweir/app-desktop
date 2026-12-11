@@ -171,13 +171,13 @@ def test_the_rail_lists_the_pages_with_settings_at_its_foot(
     assert [t.property("text") for t in items] == labels
     for item, name in zip(items, names, strict=True):
         assert (accessible(item).role, accessible(item).name) == (Role.PageTab, name)
-    # 设置 sits at the rail's foot, the others from its top.
+    # 设置 sits at the rail's foot, the others together below the mark.
     rail = loaded.item(lambda i: kind(i) == "Sidebar")
     foot = rail.mapToScene(QPointF(0, rail.height())).y()
     settings = items[-1].mapToScene(QPointF(0, items[-1].height())).y()
     assert foot - settings < 16
     above = items[-2].mapToScene(QPointF(0, items[-2].height())).y()
-    assert above < rail.mapToScene(QPointF(0, 0)).y() + 340
+    assert above < items[0].mapToScene(QPointF(0, 0)).y() + 300
     assert loaded.warnings == []
 
 
