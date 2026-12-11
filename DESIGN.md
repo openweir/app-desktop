@@ -719,7 +719,7 @@ OpenWeir 是 macOS、Windows 与 Linux 上的 mihomo 图形客户端，界面用
 
   Kumo 的 `warning-text` 是 `#B45309`，在悬停底上不到 4.5:1，这里深一档。每个状态同时有颜色、圆点或图标和文字，延迟总配数值，不单靠颜色区分。
 - **地图**：陆地 `map-land` `#D2D6DF`，海岸线 `map-land-line` `#FFFFFF`，有节点的地区 `map-place` `#8E8E93` 灰点，其余认识的地区是同色 45% 的浅点。
-- **玻璃** `glass`：白色 66%，只用于地图上的用量卡、连接卡片和提示胶囊，外加 0.5px 的 `overlay-line` 亮描边。构建不带 QtQuick.Effects，软件渲染也要画得出，所以只半透明，不模糊背后的地图。系统开启「降低透明度」时换成 `surface`。
+- **玻璃** `glass`：白色 66%，只用于地图上的用量卡、连接卡片、地图的小标签和提示胶囊，外加 0.5px 的 `overlay-line` 亮描边。玻璃和 macOS 一样模糊背后的地图：取玻璃正下方那一块，模糊 24px、饱和度提高到 1.6 倍（即 CSS 的 `backdrop-filter: blur(24px) saturate(1.6)`），按玻璃的圆角裁切，再铺 `glass` 和描边。地图拖动、滑回或换色时跟着更新，静止时不重画。画不了着色器的地方（如软件渲染）退回只半透明、不模糊。系统开启「降低透明度」（macOS「降低透明度」，Windows「透明效果」关闭）时换成 `surface`，也不模糊，在切回 OpenWeir 时生效；Linux 没有这项设置。
 - **图表**：下载用 `primary`，上传用 `chart-upload` `#C2410C`。
 - **半透明色**：遮罩 `scrim`（38%）只铺在对话框背后；浮层阴影 `shadow-overlay`（黑 20%）；地图上玻璃卡片的阴影 `shadow-card`；分段控件选中块的阴影 `shadow-segment`（黑 12%）。
 
@@ -868,7 +868,7 @@ OpenWeir 是 macOS、Windows 与 Linux 上的 mihomo 图形客户端，界面用
 - 分组、表格、日志面板没有阴影，只有 1px `border` 内描边。侧栏是浮起的圆角块，靠底色和 0.5px 描边与窗口分开，不加阴影。
 - 页面里有阴影的只有：
   - 分段控件的选中块：`0 1px 3px`，颜色 `shadow-segment`；
-  - 首页地图上的连接卡片、用量卡与提示胶囊：玻璃底，0.5px `overlay-line` 描边；连接卡片的阴影向下 `glass-shadow-y` 8px、模糊 `glass-shadow-blur` 28px，颜色 `shadow-card`。
+  - 首页地图上的连接卡片、用量卡与提示胶囊：玻璃底（模糊背后的地图，见 Colors「玻璃」），0.5px `overlay-line` 描边；连接卡片的阴影向下 `glass-shadow-y` 8px、模糊 `glass-shadow-blur` 28px，颜色 `shadow-card`。
 - 浮层（菜单、下拉菜单、弹出层、工具提示、对话框）共用一级浮层阴影 `overlay-shadow`：向下 `overlay-shadow-y` 12px，模糊 `overlay-shadow-blur` 36px，颜色 `shadow-overlay`；再加 0.5px `overlay-line` 描边（浅色黑 12%，深色白 14%）。浮层之间不再分级。
 - 深色外观下几何不变，只换颜色。
 - **层级**从下到上：

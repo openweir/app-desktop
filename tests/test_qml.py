@@ -120,7 +120,7 @@ def test_the_builds_ship_every_qml_module_the_ui_imports() -> None:
     package = Path(PySide6.__file__).resolve().parent
     qml = package / "qml" if (package / "qml").is_dir() else package / "Qt" / "qml"
     modules = sorted(m for m in imports if (qml / m.replace(".", "/") / "qmldir").is_file())
-    assert {"QtQuick", "QtQuick.Shapes"} <= set(modules)
+    assert {"QtQuick", "QtQuick.Effects", "QtQuick.Shapes"} <= set(modules)
     for excluded in (build_app.EXCLUDED, build_windows.EXCLUDED, build_linux.EXCLUDED):
         for module in modules:
             directory = module.replace(".", "/")

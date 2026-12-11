@@ -83,58 +83,6 @@ Item {
         centerLat = glideFromLat + (homeLat - glideFromLat) * glide
     }
 
-    Item {
-        x: root.originX
-        y: root.originY
-        scale: root.degree / 10
-        transformOrigin: Item.TopLeft
-
-        Repeater {
-            model: [-3600, 0, 3600]
-
-            // Made again after the window gives its graphics back (Graphics.qml).
-            Loader {
-                required property int modelData
-
-                x: modelData
-                active: Graphics.shapes
-
-                // The curve renderer takes some 13 seconds a copy to fill this outline, on the GUI
-                // thread, so the window would answer nothing, not even a request to quit. The
-                // geometry renderer fills it; the smooth coastline covers its jagged edge.
-                sourceComponent: Item {
-                    Shape {
-                        preferredRendererType: Shape.GeometryRenderer
-
-                        ShapePath {
-                            fillColor: Theme.mapLand
-                            strokeColor: "transparent"
-
-                            PathSvg {
-                                path: World.land()
-                            }
-                        }
-                    }
-
-                    Shape {
-                        preferredRendererType: Shape.CurveRenderer
-
-                        ShapePath {
-                            fillColor: "transparent"
-                            strokeColor: Theme.mapLandLine
-                            strokeWidth: 8 / root.degree
-                            joinStyle: ShapePath.RoundJoin
-
-                            PathSvg {
-                                path: World.land()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     component Dot: Rectangle {
         id: dot
 
@@ -164,63 +112,125 @@ Item {
         }
     }
 
-    Repeater {
-        model: root.spots
-
-        Dot {
-            size: 5
-            color: Qt.alpha(Theme.mapPlace, 0.45)
-        }
-    }
-
-    Repeater {
-        model: root.places
-
-        Dot {
-            size: 8
-            color: Theme.mapPlace
-            border.width: 1
-            border.color: Qt.rgba(0, 0, 0, 0.35)
-        }
-    }
-
-    Item {
-        readonly property point at: root.pointOf(root.homeLon, root.homeLat)
-
-        visible: root.markVisible
-        x: at.x
-        y: at.y
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: 28
-            height: 28
-            radius: 14
-            color: Qt.alpha(root.markColor, 0.18)
-        }
-
-        Rectangle {
-            anchors.centerIn: parent
-            width: 11
-            height: 11
-            radius: 5.5
-            color: root.markColor
-            border.width: 2
-            border.color: "#FFFFFF"
-        }
-    }
-
-    // The hovered dot's name, in a small frosted label beside it.
+    // The map's ground, land, dots and mark: what the label's glass blurs.
     Rectangle {
+        id: scene
+
+        anchors.fill: parent
+        color: Theme.background
+
+        Item {
+            x: root.originX
+            y: root.originY
+            scale: root.degree / 10
+            transformOrigin: Item.TopLeft
+
+            Repeater {
+                model: [-3600, 0, 3600]
+
+                // Made again after the window gives its graphics back (Graphics.qml).
+                Loader {
+                    required property int modelData
+
+                    x: modelData
+                    active: Graphics.shapes
+
+                    // The curve renderer takes some 13 seconds a copy to fill this outline, on the
+                    // GUI thread, so the window would answer nothing, not even a request to quit.
+                    // The geometry renderer fills it; the smooth coastline covers its jagged edge.
+                    sourceComponent: Item {
+                        Shape {
+                            preferredRendererType: Shape.GeometryRenderer
+
+                            ShapePath {
+                                fillColor: Theme.mapLand
+                                strokeColor: "transparent"
+
+                                PathSvg {
+                                    path: World.land()
+                                }
+                            }
+                        }
+
+                        Shape {
+                            preferredRendererType: Shape.CurveRenderer
+
+                            ShapePath {
+                                fillColor: "transparent"
+                                strokeColor: Theme.mapLandLine
+                                strokeWidth: 8 / root.degree
+                                joinStyle: ShapePath.RoundJoin
+
+                                PathSvg {
+                                    path: World.land()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Repeater {
+            model: root.spots
+
+            Dot {
+                size: 5
+                color: Qt.alpha(Theme.mapPlace, 0.45)
+            }
+        }
+
+        Repeater {
+            model: root.places
+
+            Dot {
+                size: 8
+                color: Theme.mapPlace
+                border.width: 1
+                border.color: Qt.rgba(0, 0, 0, 0.35)
+            }
+        }
+
+        Item {
+            readonly property point at: root.pointOf(root.homeLon, root.homeLat)
+
+            visible: root.markVisible
+            x: at.x
+            y: at.y
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 28
+                height: 28
+                radius: 14
+                color: Qt.alpha(root.markColor, 0.18)
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 11
+                height: 11
+                radius: 5.5
+                color: root.markColor
+                border.width: 2
+                border.color: "#FFFFFF"
+            }
+        }
+    }
+
+    // The hovered dot's name, in a small glass label beside it.
+    Item {
         visible: root.hoverLabel !== ""
         x: Math.min(root.hoverAt.x + 10, root.width - width - Theme.overlayMargin)
         y: root.hoverAt.y - height - 8
         width: label.implicitWidth + 16
         height: 24
-        radius: Theme.radiusSm
-        color: Theme.glass
-        border.width: 0.5
-        border.color: Theme.overlayLine
+
+        Glass {
+            anchors.fill: parent
+            backdrop: scene
+            radius: Theme.radiusSm
+        }
 
         UiText {
             id: label

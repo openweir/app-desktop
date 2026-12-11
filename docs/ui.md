@@ -321,6 +321,13 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   「透明效果」关闭（`HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` 的
   `EnableTransparency` 为 0）；Linux 桌面没有这项设置，offscreen 等其他平台不读。系统不通知变化，所以
   OpenWeir 每次成为活动应用时重读，用户从系统设置回来就生效。
+- **玻璃**（DESIGN.md「玻璃」）：首页地图上的连接卡片、用量卡和地图小标签共用 `components/Glass.qml`。它用
+  `ShaderEffectSource` 只取 `backdrop` 在玻璃下面的那一块（半分辨率，`live`，背景不变就不重画），交给
+  `QtQuick.Effects` 的 `MultiEffect` 模糊、提高饱和度，用圆角矩形作遮罩裁切，再铺 `glass` 和描边。
+  `GraphicsInfo.shaderType` 不是 `RhiShader`（如软件渲染）时不建这些项，只半透明；`reducedTransparency`
+  为真时换成 `surface`。`backdrop` 必须挂在玻璃本身或它的上层项下面，而且不能包含玻璃：首页把地图和光带放进
+  一个 `mapBackdrop` 项交给卡片；地图小标签模糊的是地图自己的底色、陆地和圆点。构建必须带上
+  `QtQuick.Effects`（`scripts/build_app.py` 的排除表三端共用）。
 - **注入**：`viewmodels/composition.compose(…, appearance=…)` 创建或接收外观对象，放进 `ViewModels.appearance`，
   作为 Main.qml 的必需属性 `appearance` 注入；Main.qml 用 `Binding` 把它交给 `Theme.appearance`。
   设置页只改设置项 `appearance`（第 8 节）；`compose()` 订阅设置存储，值变化时调用外观对象的 `setMode()`，
@@ -378,7 +385,9 @@ UI 只保存和传递覆写原文，解析与合并在内核里做；模拟宿�
   连接起长名称；测试模块把 `long_names` 夹具改为 `True` 就用同样的样本。`tests/test_layout.py` 用它在
   960 × 640 的窗口和 Windows 的标题带下检查各页：只有名称让出宽度，表格列与表头对齐，没有内容超出所在的行。
 - **测试**：`tests/test_qml.py` 检查 Theme.qml 与 DESIGN.md 一致、两组颜色角色相同，并按 DESIGN.md 的用法
-  核对两种外观的对比度；`tests/test_appearance.py` 用 `tests/support/appearance.py` 模拟系统切换外观和降低透明度；
+  核对两种外观的对比度，并检查三端构建都带上界面导入的 QML 模块；`tests/test_appearance.py` 用
+  `tests/support/appearance.py` 模拟系统切换外观和降低透明度；`tests/test_glass.py` 在 offscreen 平台
+  （软件渲染）检查玻璃退回半透明和 `surface`，在 macOS 上另起进程用 Metal 绘制，检查模糊、取样区域和跟随背景；
   `tests/test_app.py` 在浅色和深色下加载界面，并检查系统切换后窗口立即重绘。
   字体与编码专项可运行 `uv run pytest -q tests/test_fonts.py tests/test_text.py tests/test_logs.py tests/test_licenses.py`：
   检查实际字形所属字体、中文 400/500/600、Emoji 连字与彩色绘制、完整字素省略和删除、撤销/重做、只读/输入法组合、

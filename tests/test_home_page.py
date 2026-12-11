@@ -423,8 +423,8 @@ def test_the_connection_card_holds_no_node(qtbot: QtBot, loaded: Loaded, home: Q
     exit_ = {overview.property("exitPlace"), overview.property("nodeName"), "节点选择", "更换"}
     assert not shown_texts(card) & exit_
     assert find(card, lambda i: kind(i) == "RegionTile") is None
-    # On glass: translucent, with a light line.
-    assert card.property("color").alphaF() < 1
+    # On glass (test_glass.py).
+    assert find(card, lambda i: kind(i) == "Glass") is not None
     overview.setConnected(False)
     qtbot.waitUntil(lambda: not traffic.isVisible())
     assert loaded.warnings == []

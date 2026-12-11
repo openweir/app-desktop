@@ -45,35 +45,37 @@ Item {
             Layout.fillHeight: true
             clip: true
 
-            Rectangle {
-                anchors.fill: parent
-                color: Theme.background
-            }
+            // What the glass on the map blurs.
+            Item {
+                id: mapBackdrop
 
-            WorldMap {
                 anchors.fill: parent
-                homeLon: page.overview.mapHome.lon
-                homeLat: page.overview.mapHome.lat
-                markVisible: page.overview.exitRegion !== ""
-                markColor: Status.stateColor(page.homeState)
-                places: page.proxies.mapPlaces
-                spots: page.proxies.mapSpots
-            }
 
-            // The state's glow, the only gradient in the app (DESIGN.md "状态光带").
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                height: Theme.glowHeight
-                gradient: Gradient {
-                    GradientStop {
-                        position: 0
-                        color: Qt.alpha(Status.stateColor(page.homeState), Theme.glowOpacity)
-                    }
-                    GradientStop {
-                        position: 1
-                        color: Qt.alpha(Status.stateColor(page.homeState), 0)
+                WorldMap {
+                    anchors.fill: parent
+                    homeLon: page.overview.mapHome.lon
+                    homeLat: page.overview.mapHome.lat
+                    markVisible: page.overview.exitRegion !== ""
+                    markColor: Status.stateColor(page.homeState)
+                    places: page.proxies.mapPlaces
+                    spots: page.proxies.mapSpots
+                }
+
+                // The state's glow, the only gradient in the app (DESIGN.md "状态光带").
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: Theme.glowHeight
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: Qt.alpha(Status.stateColor(page.homeState), Theme.glowOpacity)
+                        }
+                        GradientStop {
+                            position: 1
+                            color: Qt.alpha(Status.stateColor(page.homeState), 0)
+                        }
                     }
                 }
             }
@@ -162,7 +164,7 @@ Item {
             }
 
             // This period's usage of the subscription in use, on glass.
-            Rectangle {
+            Item {
                 id: usage
 
                 anchors.right: parent.right
@@ -172,12 +174,14 @@ Item {
                 visible: page.profiles.activeUsage !== "" && page.profiles.activeUsedFraction >= 0
                 width: Theme.usageCardWidth
                 implicitHeight: usageColumn.implicitHeight + 18
-                radius: Theme.radiusLg
-                color: Theme.glass
-                border.width: 0.5
-                border.color: Theme.overlayLine
                 Accessible.role: Accessible.Grouping
                 Accessible.name: qsTr("本期流量")
+
+                Glass {
+                    anchors.fill: parent
+                    backdrop: mapBackdrop
+                    radius: Theme.radiusLg
+                }
 
                 ColumnLayout {
                     id: usageColumn
@@ -226,6 +230,7 @@ Item {
                 width: Math.min(Theme.connectionCardWidth, parent.width - 2 * Theme.space6)
                 overview: page.overview
                 profiles: page.profiles
+                backdrop: mapBackdrop
                 onTakeOverRequested: takeOverDialog.show(card.connectButton)
             }
         }

@@ -9,32 +9,34 @@ import "../../components"
 // this connection's traffic, the mode, and one full-width button that connects, cancels or
 // disconnects. The nodes are the server panel's; the exit is the state's, above. Connecting
 // and disconnecting ask nothing: the change itself is the feedback.
-Rectangle {
+Item {
     id: card
 
     required property OverviewViewModel overview
     // The subscription in use, whose provider may say it runs out or stopped.
     required property ProfilesViewModel profiles
+    // What lies under the card, which its glass blurs.
+    property Item backdrop
     readonly property alias connectButton: connect
     signal takeOverRequested
 
     implicitWidth: Theme.connectionCardWidth
     implicitHeight: column.implicitHeight + 2 * 14
-    radius: Theme.radiusXl
-    // Translucent, with no blur behind it: the builds leave QtQuick.Effects out.
-    color: Theme.glass
-    border.width: 0.5
-    border.color: Theme.overlayLine
     Accessible.role: Accessible.Grouping
     Accessible.name: qsTr("连接")
 
     OverlayShadow {
-        z: -1
         anchors.fill: parent
-        radius: card.radius
+        radius: Theme.radiusXl
         blur: Theme.glassShadowBlur
         offsetY: Theme.glassShadowY
         color: Theme.shadowCard
+    }
+
+    Glass {
+        anchors.fill: parent
+        backdrop: card.backdrop
+        radius: Theme.radiusXl
     }
 
     ColumnLayout {
