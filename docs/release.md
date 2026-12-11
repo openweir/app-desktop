@@ -274,8 +274,9 @@ GitHub 把正文里的换行原样显示，所以模板的段落不折行；除 
 
 发布构建保留匹配符号：macOS 的管理库、扩展和 Nuitka UI 生成 dSYM，并核对 Mach-O UUID；Windows UI
 使用 `--unstripped` 生成 PDB，Go 服务保留 DWARF，存档精确二进制及 SHA-256。符号在 `build/*/symbols`，
-发布工作流单独上传带 commit SHA 的 artifact，保留 90 天，不混入安装包或公开 Release 附件。长期维护的版本
-应在 artifact 到期前另行归档。Python/Qt 等第三方的私有符号由各自提供方决定，不能保证完整原生栈。
+发布工作流单独上传带 commit SHA 的 artifact，保留 90 天（`cleanup.yml` 不会提前删掉它所在的运行），
+不混入安装包或公开 Release 附件。长期维护的版本应在 artifact 到期前另行归档。Python/Qt 等第三方的私有符号
+由各自提供方决定，不能保证完整原生栈。
 
 ## 5. 第三方许可证
 

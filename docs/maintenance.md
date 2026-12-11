@@ -35,6 +35,9 @@ Debian 12、Fedora 41 及更新）和 arm64（Ubuntu 24.04、Debian 13、Fedora 
 版本只在 `changes` job 里算一次（`scripts/next_version.py`，要完整历史），作为输出交给构建安装包的 job 和发布用的两个
 工作流。
 
+`.github/workflows/cleanup.yml` 每天删除 3 天前已完成的工作流运行，连同日志和 artifact（手动触发可以改天数），每个
+工作流的最新一次留下；还带着未过期崩溃符号的成功运行留到符号过期（release.md 第 4 节）。
+
 Windows 上的客户端校验（命名管道、文件 ID、锁住映像、服务的可执行文件只在有管理员权限时通过）、管理员权限的判断、
 home 目录的 ACL 和 WinINet 代理设置的读写在 `go` job 的 Windows runner 上测；界面以 `runas` 启动程序、取回退出码在
 `python` job 的 Windows runner 上测（runner 本来就提权，不弹 UAC 提示）。服务的属主逻辑（认领、换属主重启、管理员
