@@ -43,6 +43,7 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from openweir.app import load_ui  # noqa: E402
+from openweir.desktop import collector  # noqa: E402
 from openweir.desktop.login import LoginItemStatus  # noqa: E402
 from openweir.host.base import TAKEOVER_TUN  # noqa: E402
 from openweir.i18n import Translations  # noqa: E402
@@ -386,6 +387,7 @@ def main() -> None:
     os.environ["QT_SCALE_FACTOR"] = str(SCALE)
     app = QGuiApplication(sys.argv[:1])
     app.setApplicationName(DISPLAY_NAME)
+    collector.install(app)  # each shot leaves its view models to the collector
     fetch_flags()
     for appearance in APPEARANCES:
         for path in capture(args.output, appearance, args.shots or SHOTS, args.chrome, FLAGS):

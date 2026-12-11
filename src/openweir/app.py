@@ -17,6 +17,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
 from openweir import __version__
+from openweir.desktop import collector
 from openweir.desktop.associations import clear_stale_in_background
 from openweir.desktop.dock import open_in_menu_bar
 from openweir.desktop.instance import SingleInstance, ask_to_quit
@@ -88,6 +89,7 @@ class Application(QGuiApplication):
 
     def __init__(self, argv: list[str]) -> None:
         super().__init__(argv)
+        collector.install(self)
         self.user_quit: Callable[[], None] | None = None
         # macOS sends install links as Apple Events, which Qt hands the application as file
         # opens; they can come before the window does.

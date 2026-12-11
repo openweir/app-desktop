@@ -50,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # The UI as main() runs it, in a process of its own, against the simulated host. It says
 # when its window has loaded, and what it asked of the host.
 RUNNING_UI = """
+import gc
 import sys
 from pathlib import Path
 from openweir import app
@@ -77,7 +78,8 @@ class Host(SimulatedHost):
 
 def load_ui(engine, view_models):
     loaded = load(engine, view_models)
-    print("loaded", flush=True)
+    # desktop/collector.py: only the GUI thread collects.
+    print("loaded" if not gc.isenabled() else "loaded, collecting on any thread", flush=True)
     return loaded
 
 

@@ -12,6 +12,7 @@ from PySide6.QtQuick import QQuickWindow
 from pytestqt.qtbot import QtBot
 
 from openweir.app import load_ui
+from openweir.desktop import collector
 from openweir.host.base import TAKEOVER_SETTINGS
 from openweir.models import credentials
 from openweir.models.store import ProfileStore
@@ -36,6 +37,13 @@ collect_ignore = ["e2e"] if sys.platform == "win32" else []
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # Between tests too; the keyring fixture puts one in memory for each test.
 credentials.system_keyring = refuse_system_keyring
+
+
+@pytest.fixture(scope="session", autouse=True)
+def collect_on_the_gui_thread(qapp: QCoreApplication) -> None:
+    """As the app does (desktop/collector.py): each test leaves its view models to the
+    collector, and the runners' threads keep allocating."""
+    collector.install(qapp)
 
 
 @pytest.fixture(autouse=True)

@@ -43,6 +43,10 @@
   告诉它，一律经 `ScreenReader.announce(item, 文字)`。它另外发出 `announced`，测试用 `Loaded.announcements()`
   听：离屏平台没有读屏，系统实际怎么读只能在各平台上看。
 - asyncio 事件循环运行在后台线程，结果通过排队信号回到 Qt 线程。
+- **垃圾回收**（`desktop/collector.py`）：Python 的循环回收默认在分配越过阈值的那个线程上运行，asyncio 线程和
+  工作线程一直在分配。回收掉的 Python 所有的 QObject 会在那个线程上被删，而它属于 GUI 线程，GUI 线程这时可能正在
+  给它投递计时器或排队调用，进程就会崩溃。所以 `Application` 一创建就关掉自动回收，改由 GUI 线程上的计时器每秒
+  检查一次计数，按同样的阈值回收；测试会话也这样装（`tests/conftest.py`）。
 - **控制客户端**：负责构造 Request、校验 Response 的版本和 ID，并按间隔调用 `PollEvents` 拉取订阅。
   传输有两种实现：
   - Windows：一条长连接（`ProactorEventLoop.create_pipe_connection`），负责帧编解码、按请求 ID
